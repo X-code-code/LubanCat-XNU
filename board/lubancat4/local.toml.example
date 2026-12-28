@@ -1,0 +1,6 @@
+# 将本文件复制为 local.toml（勿提交进 Git），并填入本机路径覆盖。
+# 相对路径相对于本文件解析；支持 `~` 与环境变量展开。
+[[source]]
+kind = "soc"
+name = "rk3588"
+local = "../UniXNU-rk3588-common"

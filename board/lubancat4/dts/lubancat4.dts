@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// 野火 LubanCat-4 / V1 (RK3588S) UniXNU 板级设备树雏形。
+// 注意：memory@0 为零范围占位（UNKNOWN），禁止用于实机启动或 ADT 内存窗口交接！
+// 实机需先通过 UEFI MEMMAP 确认可用连续内存范围；若启用 Rk3588Emmc，ADMA2 仅支持 32-bit 物理地址（< 4 GiB）。
+/dts-v1/;
+/include/ "rk3588.dtsi"
+
+/ {
+	model = "Embedfire LubanCat-4 (draft - unverified)";
+	// 尚未实机区分 LubanCat-4 与 LubanCat-4 V1；两者在 UART2/GIC/eMMC/HDMI0 节点上一致，仅 DSI0/TP1 引脚不同。
+	compatible = "embedfire,rk3588s-lubancat-4", "rockchip,rk3588s", "rockchip,rk3588";
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0 0x00000000 0 0x00000000>;
+	};
+};
+
+// 调试串口 UART2（0xFEB50000，1500000 8N1），继承 rk3588.dtsi 中的 unixnu,adt-name = "uart16550"。
+&uart2 {
+	status = "okay";
+};
+
+// 板载 eMMC（0xFE2E0000，8-bit HS400 Enhanced Strobe，200 MHz，依赖固件完成初始化）。
+// 仅声明节点拓扑供研究与 ADT 校验；未绑定审计符号前不会加载驱动，也严禁写盘。
+&emmc {
+	status = "okay";
+};
+
+// Mali-G610 保持 disabled：驱动采用固定物理地址访问，且尚未完成电源域预初始化验证。
+&gpu {
+	status = "disabled";
+};
+
+/ {
+	soc {
+		// 记录野火官方 DTS 中 HDMI0/VOP2 与 TF 卡槽位置（全部保持 disabled，不导出至 ADT）。
+		// hdmi0 (0xfde80000, VP0, enable-gpios = GPIO4_PB6 active high) 与 vop (0xfdd90000) 待 GOP 与显示阶段验证。
+		// sdmmc (0xfe2c0000, 4-bit) 与 pcie2x1l2 (0xfe190000, Mini-PCIe) 保持禁用文档化。
+		sdmmc_ref: mmc@fe2c0000 {
+			compatible = "rockchip,rk3588-dw-mshc";
+			reg = <0 0xfe2c0000 0 0x4000>;
+			status = "disabled";
+		};
+
+		vop_ref: vop@fdd90000 {
+			compatible = "rockchip,rk3588-vop";
+			reg = <0 0xfdd90000 0 0x4200>;
+			status = "disabled";
+		};
+
+		hdmi0_ref: hdmi@fde80000 {
+			compatible = "rockchip,rk3588-dw-hdmi";
+			reg = <0 0xfde80000 0 0x20000>;
+			status = "disabled";
+		};
+	};
+};

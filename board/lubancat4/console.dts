@@ -1,0 +1,11 @@
+/dts-v1/;
+/include/ "rk3588.dtsi"
+
+// 仅用于主机核对拓扑和 UART。没有猜测可用内存窗口，不能作为启动 ADT。
+/ {
+    model = "Embedfire LubanCat-4 (console study)";
+    compatible = "embedfire,rk3588s-lubancat-4", "rockchip,rk3588s", "rockchip,rk3588";
+};
+
+&uart2 { status = "okay"; };
+&emmc { status = "disabled"; };

@@ -1,0 +1,33 @@
+# Catintosh · LubanCat-XNU
+
+在野火 LubanCat-4（RK3588S，8 GB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，评估 iPadOS 17.7.11（`arm64`）与现代 macOS（`arm64e`）的可行性。项目当前处于纯软件研究、交叉编译与主机验证阶段，**零实机验证，没有可供烧录的镜像**。
+
+## 快速入口
+
+- 交接与进度：[PROJECT_STATUS.md](PROJECT_STATUS.md)
+- 工程路线：[ROADMAP.md](ROADMAP.md)
+- 协作与安全约定：[AGENTS.md](AGENTS.md)（执行前必读）
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)
+- 板级适配雏形：[board/lubancat4/README.md](board/lubancat4/README.md)
+
+## 技术研究文档
+
+- [01 环境审计与资源基线](docs/01-environment-audit.md)
+- [02 远程开发与单向同步流程](docs/02-remote-development.md)
+- [03 UniXNU 架构与启动链解析](docs/03-unixnu-architecture.md)
+- [04 RK3588 / RK3588S 公共支持分析](docs/04-rk3588-support.md)
+- [05 参考开发板与 LubanCat-4 对比分析](docs/05-board-comparison.md)
+- [06 iPadOS 与现代 macOS 移植可行性评估](docs/06-macos-feasibility.md)
+- [07 eMMC 存储驱动与容量布局可行性分析](docs/07-emmc-feasibility.md)
+- [08 分阶段开发路线图](docs/08-development-roadmap.md)
+- [09 风险登记册](docs/09-risk-register.md)
+- [10 LubanCat-4 专用 EDK2 仓库深度研究](docs/10-lubancat-edk2-research.md)
+- [11 EDK2 交叉编译记录](docs/11-edk2-build.md)
+- [12 XNU Linux 工具链评估与搭建](docs/12-xnu-linux-toolchain.md)
+- [13 LubanCat-4 板级适配雏形设计](docs/13-lubancat-board-port.md)
+
+## 约束提醒
+
+- Windows `<LOCAL_ROOT>`（`main`）为唯一源码主线；Ubuntu 工作站 `<REMOTE_ROOT>` 仅保存逐提交快照、第三方依赖、项目内工具链与构建输出。
+- 严格区分 Orange Pi 5、Orange Pi 5 Plus、EVB10 的参考结果与 LubanCat-4 的本板验证结果。
+- 第三方源码、固件镜像、大型编译产物、日志和凭据不进入 Git。不要向公开仓库推送本地记录。

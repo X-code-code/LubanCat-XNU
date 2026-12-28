@@ -1,0 +1,11 @@
+# 复制为 scripts/local/connection.local.ps1（已在 .gitignore 中排除），填入本地环境参数。
+# 也可改用同名环境变量 CAT_REMOTE_ROOT / CAT_SSH_SERVER / CAT_WSL_SERVER /
+# CAT_EXPECTED_HOST / CAT_EXPECTED_USER / CAT_EXPECTED_UID / CAT_EXPECTED_GID / CAT_EXPECTED_HOME。
+$RemoteRoot = '<REMOTE_ROOT>'
+$Server = '<SSH_ALIAS>'
+$WslServer = '<REMOTE_USER>@<REMOTE_IP>'
+$ExpectedHost = '<REMOTE_HOST>'
+$ExpectedUser = '<REMOTE_USER>'
+$ExpectedUid = '<UID>'
+$ExpectedGid = '<GID>'
+$ExpectedHome = '<REMOTE_HOME>'

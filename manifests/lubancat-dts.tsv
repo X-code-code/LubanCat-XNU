@@ -1,0 +1,6 @@
+# https://github.com/LubanCat/kernel/tree/d841bee35630aca69cdc4d71089c82761bfeb023/arch/arm64/boot/dts/rockchip
+# 文件	Git blob
+rk3588s.dtsi	a7e22cad62f4c51fd31d8548fa35aa22bdf00d32
+rk3588s-lubancat-4.dts	6f55c183f600ac65494339d73980181606b120d9
+rk3588s-lubancat-4-v1.dts	548d7d79d1da7b48649eeceebeb190105415df01
+rk3588s-lubancat-4-hdmi0-vp0.dtsi	189bddef09320c53908873db61b871d07c51ec73

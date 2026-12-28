@@ -1,0 +1,74 @@
+schema_version = 2
+
+[board]
+# 标记为草稿配置：在目标板实机采集内存窗口、修订版本与真实 eMMC 扇区数之前，禁止直接进入镜像/写盘构建。
+example = true
+name = "lubancat4"
+soc = "RK3588"
+description = "Embedfire LubanCat-4 / V1 (Rockchip RK3588S, draft - unverified hardware)"
+kit = "lubancat4"
+soc_source = "rk3588"
+os_profile = "ipados-17.7.11-21H461"
+
+# [userdata] 故意留空/未填写实机 LBA：
+# 在通过只读采集确认真实 mmcblk 字节容量、逻辑扇区大小与原分区备份之前，严禁套用 Orange Pi 5 或 EVB10 分区表。
+# 已知测算参考（512 B 逻辑扇区，尾部预留 33 扇区 GPT）：
+#   Orange Pi 5 最低需 68,988,977,664 B（超出 64 GB 十进制容量）
+#   EVB10       最低需 62,537,056,768 B（临界，需核对目标板实机颗粒真实容量）
+
+[kernel]
+defconfig = "lubancat4_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/rk3588.config", "os:configs/ipados.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# 最小核心归档计划：暂不包含未绑定审计的 Rk3588Emmc、GPU (Mali)、显示或 USB/网卡驱动。
+archives = [
+  "build-libpthread-kernel.py",
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "apply-armcpu-patches.py",
+  "component:ArmCpu",
+  "component:AppleKeyStoreState",
+  "component:SoftwareAES",
+  "build-software-aes-bindings.py",
+]
+
+[payload]
+volume = "LBC4ESP"
+size_mib = 96
+loader = "firmware"
+title = "Catintosh LubanCat-4 (Draft)"
+# UNKNOWN: 与 dts/lubancat4.dts 的 memory@0 零范围占位保持一致；待实机 MEMMAP 确认后更新。
+# 若后续启用 Rk3588Emmc，ADMA2 仅支持 32-bit 物理地址（前 4 GiB），须参照 EVB10 选择 < 4 GiB 窗口。
+dram_size = "0x0"
+panic_screen = false
+# 仅保留最小调试参数；未接入的存储/显示/GPU/DVFS 参数一律不开启。
+kernel_args = [
+  "-v",
+  "serial=3",
+  "debug=0x10014e",
+  "sheng-smp=1",
+  "armcpu-self-ipi=1",
+  "armcpu-mmio-sgi=0",
+  "sched-slowcpus=240",
+]
+
+[device_tree]
+source = "device:dts/lubancat4.dts"
+include_dirs = ["soc:dts"]
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "GopFramebuffer", "AppleKeyStoreState", "XnuPrelink", "DarwinBoot"]
+
+[adt]
+
+[adt.defaults]
+
+[adt.defaults.u32]
+sleep-disabled = 1
+vmm-present = 1
+
+[adt.product]
+
+[adt.product.string]
+model = "embedfire,rk3588s-lubancat-4"

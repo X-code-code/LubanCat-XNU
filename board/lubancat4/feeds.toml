@@ -1,0 +1,6 @@
+[[source]]
+kind = "soc"
+name = "rk3588"
+git = "https://github.com/Ken-u/UniXNU-rk3588-common.git"
+# 与 manifests/upstream.tsv 及 UniXNU-orangepi5 保持一致；暂不混用 EVB10 或 Opi5Plus 的不同提交。
+commit = "10df4ce8b58a32c80ff08017ea5cca56c83abf90"

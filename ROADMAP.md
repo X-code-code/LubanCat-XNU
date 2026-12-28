@@ -1,0 +1,13 @@
+# 工程路线
+
+1. 【已完成·主机验证】核对本机、SSH 免密、cgroup 资源隔离、单向源码同步与上游锁定。
+2. 【推进中·纯软件】审计 `edk2-rk3588-lubancat4`、准备项目内无 sudo 依赖并尝试交叉编译 UEFI 固件（见 `docs/10`、`docs/11`）。
+3. 【推进中·纯软件】评估并分步搭建无 sudo 的 UniXNU Linux XNU 构建工具链（见 `docs/12`）。
+4. 【已建立雏形·主机验证】设计 `board/lubancat4/`（`UniXNU` schema v2 草稿，保留未知内存与存储占位），通过配置解析与 DTS 拓扑检查（见 `docs/13`）。
+5. 【待硬件阶段】在保留板上 Ubuntu 的前提下只读采集运行设备树、内存、串口、eMMC 真实字节容量与逻辑扇区大小、CPU 特性寄存器及硬件修订版本（LubanCat-4 vs V1）。
+6. 【待硬件阶段】准备可恢复的外部 TF 卡启动器实验（不动板载 eMMC 与引导程序），取得串口 `CatintoshProbe.efi` 寄存器与 UEFI `MEMMAP:` 证据。
+7. 【待硬件阶段】验证最小 XNU 启动链、UART2、定时器、GICv3、EL2→EL1、8 核 SMP 与 `< 4 GiB` 内存窗口。
+8. 【待硬件阶段】先用内存根盘隔离故障，再分别验证 `Rk3588Emmc` 只读挂载、HDMI 显示、USB 输入与网络；持久化写入前必须具备完整备份与恢复方案。
+9. 【待硬件阶段】依据实测 `ID_AA64ISAR1/2_EL1`、ABI 与驱动进展决定是否进入 iPadOS 17.7.11、Mali-G610/Metal 和 macOS 可行性闭环。
+
+每一步都要保存日志、版本与 SHA-256，未验证的目标不得标为已支持。详细退出判据见 [docs/08-development-roadmap.md](docs/08-development-roadmap.md)。

@@ -1,0 +1,12 @@
+1282c3e0f5f3e53759350e98e68b96bf31d1f381aaf1e0abdbd750f7a131841c  acpica-tools_20230628-1_amd64.deb
+422e040beeb38c2f1dd6beaa0b22eed85e16aa7b2fe85d81961a04f1c3f0451c  binutils-aarch64-linux-gnu_2.42-4ubuntu2.12_amd64.deb
+3d028a3b4c0b3dc942e043db94e153baedf5c384283181d274a5e915da1b5135  clang-18_18.1.3-1_amd64.deb
+9b9ad9e6c16bf1953f4ceca32f7dfbeaa648db8fa8fcfffe3eb0ace86c9fa6ad  cpp-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+b2c1e8c86f18b6bda26408f92bfb9ec1a1e40bfdc41f1034600ccd68e82d2ed7  device-tree-compiler_1.7.0-2build1_amd64.deb
+afc0bbc0b4e9bd214934d380b9d2028ecf2888fd976ad7c06bbe9b1f4be08de3  gcc-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb
+91df14d6e3829652b837e2b368e35b076124277f2962a3f3daaea296bf86e4b0  libclang-common-18-dev_18.1.3-1_amd64.deb
+274d20dfab9d6b216b5de85446a93f6ce5b2cd82c847b8dfdc508577f76eb96a  libfdt1_1.7.0-2build1_amd64.deb
+e580b964106811c952a0fe39401b36518ca4e651a0306b8d8a9e48cfeb5abc2c  libgcc-13-dev-arm64-cross_13.3.0-6ubuntu2~24.04.2cross1_all.deb
+3a57f9d283186f0779020104ae81db8138657d0ea36809cf06d9cc2bcbce387d  lld-18_18.1.3-1_amd64.deb
+22eede0f2dd62343b0298182f62f7485704fe02f166395b02c92a8883377e0b3  nasm_2.16.01-1build1_amd64.deb
+6a17f76a0f75586f1292f6c61a9b07fd0dec963baf6a102b17673f601c6b323a  ninja-build_1.11.1-2_amd64.deb

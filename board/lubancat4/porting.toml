@@ -1,0 +1,41 @@
+schema_version = 1
+
+[board]
+name = "lubancat4"
+status = "draft"
+hardware_verified = false
+
+[[area]]
+id = "firmware"
+status = "planned"
+summary = "已完成 LemonFan-maker/edk2-rk3588-lubancat4 源码审计；待完成子模块获取与无 sudo EDK2 交叉编译；无实机验证。"
+
+[[area]]
+id = "uart"
+status = "planned"
+summary = "UART2 (0xFEB50000, 1500000 8N1) 已在 DTS 声明；待实机验证输出与时钟交接。"
+
+[[area]]
+id = "memory"
+status = "planned"
+summary = "memory@0 暂为 0x0 占位；必须经实机 UEFI MEMMAP 确认连续窗口，且若使用 Rk3588Emmc 须考虑 32-bit DMA (< 4 GiB)。"
+
+[[area]]
+id = "storage"
+status = "planned"
+summary = "eMMC (0xFE2E0000, 8-bit HS400 ES) 主机模型测试已通过；未核实真实字节容量与扇区大小，未绑定 IOStorageFamily。"
+
+[[area]]
+id = "display"
+status = "planned"
+summary = "野火 DTS 确认 HDMI0 绑定 VP0 (enable-gpios GPIO4_PB6)；暂保持 disabled，未测试 GOP 或 VOP2。"
+
+[[area]]
+id = "gpu"
+status = "planned"
+summary = "Mali-G610 保持 disabled；须评估 amp-wifi 预初始化分支与电源域上电时序。"
+
+[[area]]
+id = "macos"
+status = "planned"
+summary = "RK3588S 预计无原生 FEAT_PAuth (PAC)；待实机探针确认 ID_AA64ISAR1/2_EL1 后正式裁定。"
