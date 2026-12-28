@@ -2,6 +2,10 @@
 
 ## 2026-12-28
 
+- 新增 `scripts/remote/build-xnu-llvm.sh`；完成带 `llvm-xnu-builtin-type.patch` 的定制 `clang-24`（`AArch64`，`165 MB`）无 `sudo` 编译与 `arm64-apple-ios17.0` + `ld64-956.6` 联调验证（见 `docs/12-xnu-linux-toolchain.md`）。
+- 新增 `board/lubancat4/uefi/UniXNULubanCat4/` 与 `scripts/remote/build-edk2-unixnu-lubancat4.sh`；成功交叉编译无 `NorFlashDxe` 的 `-L` 链式启动器版 UEFI（`uefi-launcher.img`、`boot.scr`、`boot-std.scr`、`346/346` PE32+ AArch64 模块通过校验，见 `docs/11-edk2-build.md`）。
+- 修正 `scripts/remote/check-xnu-linux-toolchain.sh` 的 `local-extra/usr/lib/llvm-18/` 探测路径；完成两份 `dt-bindings` 头文件与 `devicetree-rebasing @ 0449e8973a` 的核对（`cru.h` 逐字节一致，`power.h` 仅 SPDX 大小写差异）。
+- 完成 GitHub 推送前脱敏与配置参数化（提交 `6eebb9e`）。
 - 完成纯软件接管与远端环境、cgroup v2 隔离及 18 个上游仓库 / 4 个野火 DTS 核验。
 - 新增 `LemonFan-maker/edk2-rk3588-lubancat4` 深度研究文档（`docs/10-lubancat-edk2-research.md`）。
 - 新增无 `sudo` 补充包清单 `manifests/ubuntu-noble-extra.sha256`（14 个 `.deb`）与 EDK2 构建脚本 `scripts/remote/build-edk2-lubancat4.sh`；完成 `LubanCat4` `DEBUG` UEFI 固件交叉编译及 FV/FIT/339 个 PE32+ AArch64 模块结构校验（`docs/11-edk2-build.md`）。

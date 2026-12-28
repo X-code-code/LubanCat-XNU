@@ -1,8 +1,8 @@
 # 工程路线
 
 1. 【已完成·主机验证】核对本机、SSH 免密、cgroup 资源隔离、单向源码同步与上游锁定。
-2. 【推进中·纯软件】审计 `edk2-rk3588-lubancat4`、准备项目内无 sudo 依赖并尝试交叉编译 UEFI 固件（见 `docs/10`、`docs/11`）。
-3. 【推进中·纯软件】评估并分步搭建无 sudo 的 UniXNU Linux XNU 构建工具链（见 `docs/12`）。
+2. 【已完成·主机验证】审计 `edk2-rk3588-lubancat4`，并无 `sudo` 编通基础 UEFI 与集成 `UniXNU`/`DarwinBoot` 的 `-L` 链式启动器版（`uefi-launcher.img`，剔除 `NorFlashDxe`，见 `docs/10`、`docs/11`）。
+3. 【已完成·主机验证】无 `sudo` 集齐全部 UniXNU Linux XNU 构建工具链（含带 `__builtin_xnu_type_*` 补丁的定制 `clang-24`，仅 GPU 阶段 `rustc`/`cargo` 未装，见 `docs/12`）。
 4. 【已建立雏形·主机验证】设计 `board/lubancat4/`（`UniXNU` schema v2 草稿，保留未知内存与存储占位），通过配置解析与 DTS 拓扑检查（见 `docs/13`）。
 5. 【待硬件阶段】在保留板上 Ubuntu 的前提下只读采集运行设备树、内存、串口、eMMC 真实字节容量与逻辑扇区大小、CPU 特性寄存器及硬件修订版本（LubanCat-4 vs V1）。
 6. 【待硬件阶段】准备可恢复的外部 TF 卡启动器实验（不动板载 eMMC 与引导程序），取得串口 `CatintoshProbe.efi` 寄存器与 UEFI `MEMMAP:` 证据。

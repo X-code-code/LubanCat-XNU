@@ -36,12 +36,11 @@
 | `bin/rk35/rk3588_bl31_v1.47.elf` | `226567ab56b5d5ba5201e93111c117472a38f7e5881d2fd4e5b8124d5d330cfa` |
 | `bin/rk35/rk3588_bl32_v1.17.bin` | `66e4b7a4cd05b86d45085ccc6f676d596c581d7e5c981c916c874abd0ebfad54` |
 
-### `dt-bindings` 头文件来源差异披露
+### `dt-bindings` 头文件来源差异核对结果
 
-- 【主机验证】`git.kernel.org` 对 `devicetree-rebasing` 单文件 plain 接口存在限流/重置，因此在编译时改从 GitHub raw 获取两份头文件：
-  - `clock/rockchip,rk3588-cru.h`（SHA-256 `c587027a682d8e1fad79cae6cd176d7ccde71499c1742a778ba26b23938d2671`）：来自 `torvalds/linux` tag `v6.12`；
-  - `power/rk3588-power.h`（SHA-256 `a46321c7ec60c47b556d2bbfc5ee747830eb5c26fff8e97dfc5a0a7429a96fba`）：来自 `LubanCat/kernel` commit `d841bee35630aca69cdc4d71089c82761bfeb023`。
-- 【尚未确认】尚未与 `devicetree-rebasing @ 0449e8973a84b92f615badc9ebcce97ca0a6bd30` 做逐字节比对，后续严苛复现时需核对一致。
+- 【主机验证】已通过 `git.kernel.org` `devicetree-rebasing @ 0449e8973a84b92f615badc9ebcce97ca0a6bd30` 逐字节核对两份头文件：
+  - `clock/rockchip,rk3588-cru.h`（SHA-256 `c587027a682d8e1fad79cae6cd176d7ccde71499c1742a778ba26b23938d2671`）：与上游 **逐字节一致**（`MATCH=True`）；
+  - `power/rk3588-power.h`（本地 `a46321c7...` vs 上游 `9b19aa4c...`）：仅第 1 行 SPDX 注释大小写不同（`or` vs `OR`），`RK3588_PD_CPU_0`（`0`）至 `RK3588_PD_PMU1`（`43`）全部宏定义完全一致。
 
 ## 2. 编译环境与排障过程
 
@@ -93,8 +92,45 @@ bash scripts/remote/build-edk2-lubancat4.sh --build --release DEBUG --toolchain 
 - 【主机验证】关键模块存在性：`DwMmcHcDxe`（49,152 B）、`RkSdmmcDxe`（20,480 B）、`EmmcDxe`（45,056 B）、`SdDxe`（36,864 B）、`SdMmcPciHcDxe`（57,344 B）、`Vop2Dxe`（69,632 B）、`LcdGraphicsOutputDxe`（40,960 B）、`NvmExpressDxe`（57,344 B）、`FdtPlatformDxe`（61,440 B）、`AcpiPlatformDxe`（24,576 B）、`RkFvbDxe`（262,144 B）、`I2cDxe`（36,864 B）、`UsbDpPhyDxe`（28,672 B）、`OhciDxe`（49,152 B）、`EhciDxe`（49,152 B）、`XhciDxe`（69,632 B）、`GmacPlatformDxe`（28,672 B）、`LogoDxe`（430,080 B）、`Shell`（1,105,920 B）、`UiApp`（176,128 B）。
 - 【主机验证】`Guid.xref` 确认包含 `DeviceTree-Vendor`、`DeviceTree-Mainline`、`AcpiTables`、`LogoDxe`、`DwMmcHcDxe`、`EmmcDxe`、`Vop2Dxe`、`FdtPlatformDxe`、`RK3588Dxe`。
 
-## 5. 已知限制与后续步骤
+## 5. `UniXNULubanCat4` `-L` 链式启动器版构建（不覆盖板载 eMMC）
 
-- 【尚未确认】以上固件为原版 `LemonFan-maker/edk2-rk3588-lubancat4` 基础 UEFI，**尚未集成** `UniXNUPkg` / `DarwinBootPkg` / `UniXNUPlatformLib`（EL2->EL1）/ `UniXNUBootWdtDxe` / `UniXNUMemMapDxe`，也未在 8 GB LubanCat-4 实机测试。
-- 【尚未确认】未生成 `MiniLoaderAll.bin`（`boot_merger` 未按需拉取，避免依赖闭源二进制；后续仅在真正需要 MaskRom 恢复工具时再评估）。
-- 下一步（纯软件）：基于已编通的 `BL33_AP_UEFI.Fv` 与 `uefi-orangepi5` 模式，设计独立的 `UniXNULubanCat4` overlay 与 `-L` 启动器版（关闭 `RK_NOR_FLASH_ENABLE`），以便将来从 TF 卡由 U-Boot 链式启动而不碰板载 eMMC。
+在保留上述基础版验证的基础上，已新增独立板级叠加配置与树外构建脚本：
+
+- 叠加 DSC：[board/lubancat4/uefi/UniXNULubanCat4/UniXNULubanCat4.dsc](../board/lubancat4/uefi/UniXNULubanCat4/UniXNULubanCat4.dsc)
+- 模块列表：[board/lubancat4/uefi/UniXNULubanCat4/UniXNULubanCat4.Modules.fdf.inc](../board/lubancat4/uefi/UniXNULubanCat4/UniXNULubanCat4.Modules.fdf.inc)
+- 构建脚本：[scripts/remote/build-edk2-unixnu-lubancat4.sh](../scripts/remote/build-edk2-unixnu-lubancat4.sh)
+
+### 关键适配点（不修改 `third_party/`）
+
+1. **EL2 → EL1 降级与调试保护**：构建时暂存复用 `uefi-orangepi5` 的 `UniXNUPlatformLib`（SEC 入口降级至 EL1）、`UniXNUBootWdtDxe`（DW 看门狗 `0xfeaf0000` 兜底）、`UniXNUMemMapDxe`（串口打印 `MEMMAP:`），并把 `lcd-gop-fallback-1080p.patch` 打到树外 `overlay/`。保留 `edk2-rk3588-lubancat4` 自带的 `RockchipPlatformLib`（已设为 `vdd_gpu_s0 = 750 mV` 且不覆写 eMMC pinconf）。
+2. **`RK_NOR_FLASH_ENABLE=FALSE`**：`-L` 启动器模式关闭 `NorFlashDxe`，构建完成后脚本断言构建目录中不存在 `NorFlashDxe.efi`，避免访问板载 SPI NOR。
+3. **`edk2 @ fbe0805b20` API 兼容**：
+   - `Rockchip.dsc.inc` 全局绑定 `EmbeddedPkg/Library/FdtLib`，故在 DSC 中按模块将 `UniXNU`、`UniXNUDxe`、`DarwinBoot`、`UniXNUBootWdtDxe` 覆盖为 `MdePkg/Library/BaseFdtLib`；
+   - `gFdtTableGuid` 在该版 `edk2` 中位于 `EmbeddedPkg/EmbeddedPkg.dec`，且 `BaseFdtLib` 编入了 `libfdt`（含 `fdt_overlay.c`）但未封装 `FdtGetProp`/`FdtSetProp`/`FdtDelNode`/`FdtOverlayApply`，脚本仅在树外 `overlay/` 与暂存副本注入最小兼容垫片。
+4. **禁用大地址加载**：设置 `PcdImageLargeAddressLoad = FALSE`，防止 `RtkUndiDxe` 切碎 4 GiB 以上连续内存段。
+
+### 构建产物与校验（`launcher / DEBUG / GCC / -n 6 / WDT=1`）
+
+- 【主机验证】编译耗时 `32` 秒，复位向量 `first instruction 0x14002638 = B +0x98e0`。
+- 【主机验证】`FVMAIN`：`10,435,784 / 10,435,840` B（`99% Full`，余 `56` B）；`BL33_AP_UEFI`：`1,788,656 / 5,242,880` B（`34% Full`，余 `3,454,224` B）。
+- 【主机验证】`VolInfo` 确认 `_FVH`、Revision `0x0002`、块长 `0x1000`、总大小 `0x00500000`（解析 LZMA 段因未传 `GuidedSectionTools.txt` 返回状态码 2，属正常现象）。
+- 【主机验证】**`346 / 346` 个 `.efi` 模块均为合法 PE32+ AArch64 镜像**；`Guid.xref` 确认包含 `UniXNU`、`UniXNUDxe`、`DarwinBoot`、`UniXNUBootWdtDxe`、`UniXNUMemMapDxe`、`Vop2Dxe`、`DwMmcHcDxe`、`EmmcDxe`、`LogoDxe`；确认无 `NorFlashDxe.efi`。
+- 【主机验证】`uefi-launcher.img` ARM64 Linux Image 魔数 `ARM\x64`、`text_offset=0xa000000`、`image_size=0x5021e8`、`flags=0xa`、内嵌 FV `_FVH` 校验通过。
+
+| 产物文件（远端 `build/edk2-unixnu-lubancat4/launcher-DEBUG/`） | 大小 | SHA-256 |
+| --- | --- | --- |
+| `BL33_AP_UEFI-lubancat4-launcher.Fv` | `5,242,880` B | `aa873eb519789329890068654f3d8428866fcf53996fce8a0da522768fb1960f` |
+| `uefi-launcher.img` | `5,251,560` B | `d612c2436d41e3fca5b6d0a70abb5ac187d895ade3d8745ef1fff8dc2183974f` |
+| `boot.scr`（Rockchip `0xffffffff` 终止词，CRC32 通过） | `1,209` B | `ba191cdc7ed1c7abdad7e1ad11a9f49e6cef1e828c822eb33af01293af4f0405` |
+| `boot-std.scr`（标准 `0x0` 终止词，CRC32 通过） | `1,209` B | `a3ec81ace9d95be5b017c7c4976ca1febac375f44571de0d4fb4d5ad1efbe8c6` |
+| `UniXNU.efi` | `112` KiB | `e3114071a9229b046d6eaec3c36e1abd3b2969909599a728c32c724568ea620b` |
+| `UniXNUDxe.efi` | `20` KiB | `3f5a879ece5f49e3ee7e6a96eca62be5a0aaf30c31edf46ab4b41369e5a7b09b` |
+| `DarwinBoot.efi` | `56` KiB | `7be085aed78420df248bf0009309f8e612108417b54923fd7196236474ca0a92` |
+| `UniXNUBootWdtDxe.efi` | `24` KiB | `2e662fee5c0adeec5c9d1d13f02d0dd04079c8c7073a2ec324b46b42ab9b3838` |
+| `UniXNUMemMapDxe.efi` | `84` KiB | `3129764d7b3961ae3bf6e5f0c54e1ed41a474f585a76928e8951620851198dc0` |
+
+### 外部 TF 卡非破坏启动边界
+
+- 【尚未确认】**零实机验证**：LubanCat-4 现有 U-Boot 的 `boot_targets` 顺序、`boot.scr` 终止词（`0xffffffff` vs `0x0`）、`LubanCat-4` vs `V1` 修订版均待板上核实。
+- 严禁使用 `rkdeveloptool` 向板载 eMMC 刷写 `RK3588_NOR_FLASH.img` / `lbc-4_EFI.itb`（会导致原系统引导被覆盖且 `rkdeveloptool rd 3` 失效）。若后续用户授权进入实机阶段，仅应把 `uefi-launcher.img` 与 `boot.scr` 放入独立 FAT32 TF 卡分区，通过现有 U-Boot `booti 0xa000000 - ${fdtcontroladdr}` 链式拉起，并先以串口采集 `MEMMAP:`（此时尚无 XNU 内核/根盘，只会停留在 UEFI Shell / UniXNU 菜单）。
+- 【尚未确认】基础版仍未生成 `MiniLoaderAll.bin`（避免依赖闭源 `boot_merger`）。

@@ -37,15 +37,16 @@
 | `cctools-port`（`ld64`, `libtool`, `lipo`, `nm`, `libmacho.a`, `libstuff.a`） | `1030.6.3-ld64-956.6`（`26128ebf91d8`） | `CommandLineTools/usr/{bin,lib}` + `SDKs/MacOSX.sdk/usr/include/` | 【主机验证】`ld64-956.6` 已成功静态链接 `arm64-apple-ios17.0` 最小 Mach-O（`lipo`/`nm` 校验 `__mh_execute_header` 与 `__start`） |
 | `bootstrap_cmds`（`mig`, `migcom`） | `bootstrap_cmds-138` | `CommandLineTools/usr/{bin/mig,libexec/migcom}` | 【主机验证】输出 `bootstrap_cmds-138` |
 | `xnu-host-cc` 与 `UniXNU` 垫片 | `UniXNU/scripts/linux/` | `CommandLineTools/usr/bin/` 与 `bin/{xcrun,plutil,codesign}` | 【主机验证】链接 `libmacho`/`libstuff`/`libuuid`/`libbsd` 探针通过；`xcrun -find {ld,libtool,lipo,nm,mig,iig,clang}` 全部解析至用户前缀 |
-| 定制 `clang`（含 `__builtin_xnu_type_*`） | `llvm-project` @ `58c46bae2118` + `llvm-xnu-builtin-type.patch` | 应位于 `llvm/bin/clang` | 【当前受阻】尚未编译，见第 4 节资源与网络评估 |
+| 定制 `clang`（含 `__builtin_xnu_type_*`） | `llvm-project` @ `58c46bae2118` + `llvm-xnu-builtin-type.patch` | `llvm/bin/clang-24`（`165 MB`） | 【主机验证】无 sudo 编译成功（`24.0.0git`，`15m31s`，`-j6`、`-DLLVM_PARALLEL_LINK_JOBS=1`），SHA-256 `2e30548b...`；通过 `__builtin_xnu_type_{summary,signature,compatible}` 探测及 `arm64-apple-ios17.0` 编译 + `ld64-956.6` 静态链接验证 |
 | `Rust` + `rust-src` | `1.98.0` | 未安装 | 【尚未确认】仅 `MaliMetal` GPU 桥接库需要，暂不安装 |
 
-## 4. 定制 Clang（LLVM）编译资源与可行性评估
+## 4. 定制 Clang（LLVM）编译记录与受限步骤
 
 - **必要性**：【源码确认】`setup-toolchain.py` 明确指出 XNU 10063.141.1 的 `kalloc_type` 签名依赖 `__builtin_xnu_type_summary` / `__builtin_xnu_type_signature` / `__builtin_xnu_types_compatible` / `xnu_usage_semantics()`，无回退分支，普通发行版 `clang-18` 无法编译完整 XNU 内核。
-- **网络瓶颈评估**：【主机验证】`<REMOTE_HOST>` 主机直连 `codeload.github.com` 实测单流速率约 `45–83 KB/s`。完整 `llvm-project` 快照体积通常在 150–250 MB 量级，单流下载耗时约 30–90 分钟。
-- **磁盘评估**：【技术推测】仅开启 `-DLLVM_ENABLE_PROJECTS=clang -DLLVM_TARGETS_TO_BUILD=AArch64 -DCMAKE_BUILD_TYPE=Release -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_ARCMT=OFF` 时，源码与构建中间目录约需 6–12 GB，安装后 `llvm/` 约 0.5–1 GB，编译后删除构建树可回收中间空间；当前项目仅占用 < 2 GB（预算 100 GB），完全可容纳。
-- **内存与并发评估**：【技术推测】在 cgroup 限制 `memory.high=12 GiB` / `memory.max=16 GiB`、`cpu.max=800%` 下，必须使用 `-j6` 并严格设置 `-DLLVM_PARALLEL_LINK_JOBS=1`（防止多个 C++ 链接器同时吃爆 16 GiB），可安全完成编译。
+- **获取与校验**：【主机验证】远端直连 `codeload.github.com` 实测仅 `45–83 KB/s`，改为经开发机拉取锁定源码包 `llvm-project @ 58c46bae21181fb4240cf964461bea738d96d50e`（`280,629,267` B，SHA-256 `ffc45a85bb69ea5dfb91034f87a0d1f99a971e181d24cf6cff88bdab4fea2cf3`，`tar -tzf` 校验通过）并上传至远端 `incoming/` 后构建。
+- **构建参数与实测结果**：【主机验证】使用 [scripts/remote/build-xnu-llvm.sh](../scripts/remote/build-xnu-llvm.sh)，以宿主 `clang 18.1.3` + `lld` 编译（`-DLLVM_ENABLE_PROJECTS=clang -DLLVM_TARGETS_TO_BUILD=AArch64 -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_ARCMT=OFF -DLLVM_ENABLE_LLD=ON -DLLVM_PARALLEL_LINK_JOBS=1 -j6`），耗时 `15m31s`，`[3135/3136]` 零报错完成，安装至 `toolchain/unixnu-linux/llvm/`（仅 `165 MB`），随后自动清理中间构建树。
+- **内建函数与端到端冒烟验证**：【主机验证】`clang-24`（SHA-256 `2e30548b485b3112f1be37eb1094b4c7b31db9d16e9c4a91e36d4050ff8bf942`）在 `-target arm64-apple-ios17.0` 下同时通过 `__builtin_xnu_type_summary`、`__builtin_xnu_type_signature`、`__builtin_xnu_types_compatible` 探测，并已与 `ld64-956.6` 联调静态链接出合法 `arm64` Mach-O（`lipo`/`nm` 验证 `__mh_execute_header` 与 `__start`）。
+- **项目空间余量**：【主机验证】完成 EDK2 启动器与定制 Clang 后，远端项目总占用 `4,044,868,847` B（约 `3.77 GiB` / 预算 `100 GB`）。
 - **仅靠开源组件仍受限的步骤**：
   - 【官方文档记录】`--skip-setup` 与 `seed-data-grow` 依赖 macOS `hdiutil`；
   - `XnuPrelink` 与完整 `iPadOS 17.7.11` 根文件系统需要 IPSW / kernelcache（本阶段禁止下载大型 Apple 固件）；

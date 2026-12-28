@@ -6,7 +6,7 @@ CAT_ROOT="${CAT_ROOT:-$HOME/workspace/LubanCat-XNU}"
 PREFIX="${UNIXNU_TOOLCHAIN:-$CAT_ROOT/toolchain/unixnu-linux}"
 LOCAL_TC="$CAT_ROOT/toolchain/local"
 EXTRA_TC="$CAT_ROOT/toolchain/local-extra"
-export PATH="$PREFIX/bin:$PREFIX/CommandLineTools/usr/bin:$PREFIX/XcodeDefault.xctoolchain/usr/bin:$LOCAL_TC/usr/lib/llvm-18/bin:$LOCAL_TC/usr/bin:$EXTRA_TC/usr/bin:$EXTRA_TC/bin:$HOME/.local/bin:$PATH"
+export PATH="$PREFIX/bin:$PREFIX/CommandLineTools/usr/bin:$PREFIX/XcodeDefault.xctoolchain/usr/bin:$LOCAL_TC/usr/lib/llvm-18/bin:$LOCAL_TC/usr/bin:$EXTRA_TC/usr/lib/llvm-18/bin:$EXTRA_TC/usr/bin:$EXTRA_TC/bin:$HOME/.local/bin:$PATH"
 export LD_LIBRARY_PATH="$LOCAL_TC/usr/lib/x86_64-linux-gnu:$EXTRA_TC/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 echo "=== UniXNU Linux 工具链前缀: $PREFIX ==="
@@ -28,7 +28,7 @@ for pair in \
     "clang-c/Index.h" \
     "llvm-c/Core.h"
 do
-    if [[ -f "/usr/include/$pair" || -f "/usr/include/x86_64-linux-gnu/$pair" || -f "$EXTRA_TC/usr/include/$pair" || -f "$EXTRA_TC/usr/include/x86_64-linux-gnu/$pair" ]]; then
+    if [[ -f "/usr/include/$pair" || -f "/usr/include/x86_64-linux-gnu/$pair" || -f "$EXTRA_TC/usr/include/$pair" || -f "$EXTRA_TC/usr/include/x86_64-linux-gnu/$pair" || -f "$EXTRA_TC/usr/lib/llvm-18/include/$pair" ]]; then
         echo "  OK      $pair"
     else
         echo "  MISSING $pair"
