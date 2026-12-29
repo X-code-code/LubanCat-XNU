@@ -1,5 +1,14 @@
 # 项目状态
 
+## 2026-12-29 第 2 轮：独立 XNU 树 Bootstrap 真实编译
+
+- 【主机验证】核对 `experiments/r2/deps/libdispatch` 克隆已完整（无遗留进程，HEAD `30fe6a7d945340ce69cef121132f049e810089a5`、工作区干净，未复用半成品），`refer/{libplatform,libdispatch,AvailabilityVersions}` 三者均匹配锁定提交；在 `experiments/r2/tree-lubancat4/` 建立独立编译树，复制 UniXNU/SoC/板级脚本，`refer/*` 从本地依赖克隆，`.cache/xnu-work` 检出 `d8b80295118ef25ac3a784134bcf95cd8e88109f` 并按真实顺序应用全部 71 项补丁（76 项改动：74 修改 + 2 新增）。
+- 【主机验证】`prepare-xnu-source.py` 联网从旧 tag 恢复 26 个缺失头文件（`xnu-10063.121.3` 21 个、`xnu-8796.101.5` 5 个），Git blob 哈希全部校验通过（约 `1m34s`）；`installhdrs` 安装 fakeroot 内核头文件（`kern/clock.h` 等，共 3,331 个文件/链接）；`build-firehose.sh` 生成 arm64 `libfirehose_kernel.a`（41,320 B）；`prepare-xnu.py libs` 生成 `libcc_kext.a`（19,664 B，6 个 profile 对象）；`availability.pl` 生成成功。
+- 【主机验证】以 `XNU_BOOTSTRAP=1` 运行 `scripts/build-xnu-4k-baseline.sh`：真实编译出 **1,010 个 XNU 内核对象**（887 个 `.o` + 123 个 `.cpo`，全部 arm64 Mach-O，合计 `123,899,400` B），1,010 份编译记录齐全，编译器为定制 `clang-24`，**0 个编译器错误**；`link.filelist` 1,006 条与对象集合一致（4 个根对象单独传入）。逐对象清单见 `manifests/xnu-bootstrap-objects.tsv`，报告见 `docs/19`。
+- 【主机验证】链接停在 `mach.development.bcm2837.unstripped.noctf`，4 个未定义符号：`_mockfs_mountroot`/`_mockfs_vfsops`/`_mockfs_vnodeop_opv_desc`（`vfs_conf.o`，`XNU_SOURCE_MOCKFS=1`，等待尚未构建的 `libmockfs_fixture.a`，属 bootstrap 预期缺口）与 `_native_emmc_root_trusted`（`bsd_init.o`，来自 `rk3588-root-trust.patch` 的无条件调用，仅 `Rk3588Emmc/NativeEmmc.cpp` 定义，而本板 archive 计划不含 `Rk3588Emmc` 且 `CONFIG_XNU_EXTRA_LD_ARCHIVES=""`，是**完整构建的真实配置/补丁不一致**，不得用桩绕过）。
+- 【主机验证】无 `sudo` 工具链适配：`MakeInc.cmd` 硬编码 `/usr/bin/{xcrun,codesign,plutil}`，通过 `MAKEFLAGS` 覆盖为项目工具链路径；`doconf` 的 `#!/bin/csh -f` 在实验 `.cache/xnu-work` 中仅适配为 `#!/usr/bin/env -S tcsh -f`（`toolchain/local-extra/bin` 提供 `tcsh`）；`prepare-xnu.py libs` 因 GitHub Git 协议超时改用精确版本源码预填充 `.cache/linux`（`llvm-project @ 58c46bae...` 来自已校验 tar，`Libc @ 899a3b2d...` 来自 codeload 精确提交归档）。
+- 【尚未确认】完整内核链接未完成：仍缺 `refer/libpthread`、`refer/corecrypto-2023`（以及按需的 `refer/IOStorageFamily`）和各 `archive builder` 输入；未生成可启动内核镜像，未启动 QEMU/实机。
+
 ## 2026-12-29 第 2 轮中断交接（未完成真实编译）
 
 - 【主机验证 / 源码确认】已确认第 1 轮提交 `0112b19` 已同步到远端快照 `snapshots/0112b19fffefc785ab018972a9f31a11dc56a3e0`；本地工作区干净。
@@ -71,11 +80,11 @@
 ## 当前受阻与未完成项
 
 - 【尚未确认】Windows 本机仅装 PowerShell 5.1，`scripts/local/*.ps1` 要求 PowerShell 7；当前同步与校验通过原生 `ssh`/`scp`/`git bundle` 等价执行。
-- 【尚未确认】**零实机验证**：LubanCat-4 与 V1 修订版、现有 U-Boot 的 `boot_targets` 顺序与 `boot.scr` 终止词、真实 eMMC 字节容量与逻辑扇区大小、8 GB LPDDR4X 实测 `MEMMAP:`、`ID_AA64ISAR1/2_EL1`（PAC 支持）均待后续硬件阶段只读采集确认。
-- 【尚未确认】`71` 项 XNU 公共补丁尚未在独立完整试验树上试打验证；`iPadOS` 根文件系统与驱动编译尚未启动。
+- 【尚未确认】**零实机验证**：UEFI 内存图（`MEMMAP:`）、LubanCat-4 V1 上 UEFI/内核特权级寄存器实测、外部 TF 启动验证均待后续硬件阶段；eMMC 容量/扇区已由 Ubuntu 只读勘测确认（见 `docs/14`）。
+- 【尚未确认】XNU 71 项补丁已验证可应用，bootstrap 编译已产出 1,010 个真实对象，但完整内核链接仍受 `_native_emmc_root_trusted` 配置/补丁不一致及 `libpthread`、`corecrypto-2023` 等真实 archive 源缺失阻塞；尚未生成内核镜像或启动。
 
 ## 下一步建议（纯软件优先）
 
-1. 在不改动现有 `third_party/xnu-ipados` 稀疏检出的前提下，准备独立 XNU 试验工作树，用已就绪的定制 `clang-24` + `UniXNU` Linux 工具链验证 `71` 项公共补丁试打与开源内核组件编译。
+1. 决策 `_native_emmc_root_trusted`（接入审计后的 `Rk3588Emmc` 或为不接入该驱动的板级配置有条件禁用 `rk3588-root-trust` 调用），随后获取 `libpthread-519.120.4`、`corecrypto-2023` 等锁定源码并运行各 archive builder，完成 `XNU_BOOTSTRAP=0` 的完整内核链接；不要伪造桩或忽略未解析符号。
 2. 审阅 `Rk3588Emmc` ADMA2 `< 4 GiB` DMA 限制与 `UniXNU` 内存窗口配置；待用户完成实机只读采集（`collect-board-info.sh`）并从外部 TF 卡启动 `uefi-launcher.img` 获取 `MEMMAP:` 后，回填 `board/lubancat4/` 内存与存储参数。
 3. 严禁向板载 eMMC 刷写 `RK3588_NOR_FLASH.img` / `lbc-4_EFI.itb`（会导致原引导被覆盖且 `rkdeveloptool rd 3` 失效）。
