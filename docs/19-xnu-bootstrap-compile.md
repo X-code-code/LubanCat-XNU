@@ -99,6 +99,8 @@ python3 -B "$SNAP/scripts/remote/verify-xnu-bootstrap.py" \
 
 ## 下一步
 
+> 注：本节记录第 2 轮当时的阻塞点；后续已在 `docs/26` 通过 weak 无驱动拒绝定义 + 补齐 `build-mockfs-fixture.py`/真实源码归档完成 `XNU_BOOTSTRAP=0` 完整链接。
+
 1. 先行决策 `_native_emmc_root_trusted`：若本板继续保持不接入 `Rk3588Emmc`，需为 `rk3588-root-trust.patch` 增加与板级配置一致的条件或由设备层补丁覆盖调用点；否则需完成 `Rk3588Emmc` 的只读审计/绑定并把其 archive 加入 `CONFIG_XNU_EXTRA_LD_ARCHIVES`。
 2. 获取 `libpthread-519.120.4`、`corecrypto-2023` 锁定源码，建立组件链接并逐个运行 archive builder；继续禁止用桩/空实现替代缺失真实符号。
 3. 在补齐真实 archive 后再运行 `XNU_BOOTSTRAP=0` 的完整 `scripts/build-xnu-4k-baseline.sh`，并核对生成的内核 Mach-O 是否为 arm64 `MH_EXECUTE` 及符号表完整性。

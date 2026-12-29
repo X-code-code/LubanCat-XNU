@@ -22,7 +22,7 @@ env -u CAT_ROOT -u OUT -u LD_LIBRARY_PATH -u MAKEFLAGS make check
 
 - `PASS resource checks`，cgroup 值读取为 `cpu.max = 800000 100000`、`cpu.weight = 50`、`io.weight = default 50` 等；
 - 18 个上游仓库和 4 个 DTS 校验 `OK`；
-- 第 6 轮提交时为 `Ran 36 tests ... OK`；加入第 7/8 轮测试后的最终全量回归为 `Ran 50 tests in 1.015s ... OK`；
+- 第 6 轮提交时为 `Ran 36 tests ... OK`；加入第 7/8 轮测试后的最终全量回归为 `Ran 51 tests in 1.040s ... OK`（新增完整链接输入校验测试后）；
 - Orange Pi 5 参考配置解析 `PASS`（78 项补丁）；
 - `board/lubancat4`：`PASS board/lubancat4 TOML invariants`、DTS 拓扑与 ADT UART2 校验 `PASS`、`PASS UniXNU lubancat4 resolve`（`arm64`/4096/`ipados-17.7.11-21H461`/71 项补丁）；
 - `PASS emmc/test-emmc-host`、`PASS emmc/test-root-manifest`、`PASS nvme/test-nvme-host`、`PASS nvme/test-root-manifest`、`PASS nvme/test-pcie-windows`；

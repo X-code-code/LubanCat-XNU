@@ -14,7 +14,7 @@
 | Orange Pi 5 Plus | `vop`/`hdmi` disabled | `gpu` disabled | 无 | 无 | 2 个 archive，多个 legacy/VOP 参数 | 2 个 archive，`mali=*` 参数 | 1 个 archive，`opi5-usb=5` | 0 | `opi5plus_display_defconfig` |
 | **LubanCat-4** | `vop`/`hdmi` disabled | `gpu` disabled | 无（无 USB 节点） | 无（无 wlan/gmac） | **0 / 0** | **0 / 0** | **0 / 0** | **0 / 0** | **无**（全部 defconfig 显示开关为 `n`） |
 
-- 【主机验证】LubanCat-4 的 9 条核心 archive 命令全部是基础内核/加密/CPU/平台组件（`build-libpthread-kernel.py`、`build-corecrypto-14.py`、`component:ArmDTPlatform`、`apply-armcpu-patches.py`、`component:ArmCpu`、`component:AppleKeyStoreState`、`component:SoftwareAES`、`build-software-aes-bindings.py`），**没有任何显示/GPU/USB/网络 archive**；`CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n`、`CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n`、`CONFIG_XNU_EXTRA_LD_ARCHIVES=""`。
+- 【主机验证】LubanCat-4 的核心 archive 命令全部是基础内核/加密/CPU/平台/无驱动拒绝与 mockfs 组件（第 8 轮时 9 条；后续 `docs/26` 补入 `build-link-stubs.py` 与 `build-mockfs-fixture.py` 共 11 条：`build-libpthread-kernel.py`、`build-corecrypto-14.py`、`component:ArmDTPlatform`、`apply-armcpu-patches.py`、`component:ArmCpu`、`component:AppleKeyStoreState`、`component:SoftwareAES`、`build-software-aes-bindings.py`），**没有任何显示/GPU/USB/网络 archive**；`CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n`、`CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n`、`CONFIG_XNU_EXTRA_LD_ARCHIVES=""`。
 - 【源码确认】四块板的 `[components].include` 都包含 `GopFramebuffer`（组件目录/构建阶段是通用显示后端），但 LubanCat-4 未启用 `NativeLegacyDisplay`/`NativeMobileDisplay` 配置，未构建/链接显示 archive，因此不能仅凭组件被选中推断显示已启用。
 
 ## 2. 分领域差异

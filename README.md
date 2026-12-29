@@ -37,6 +37,7 @@
 - [23 可复现主机检查、自动化回归与资源/错误传播校验](docs/23-reproducible-build-regression.md)
 - [24 UEFI 只读探针审计、主机模拟报告与串口日志离线解析器](docs/24-uefi-probe-serial-parser.md)
 - [25 显示、GPU、USB、网络源码差异分析与离线小测试](docs/25-display-gpu-usb-net-diff.md)
+- [26 独立 XNU 树完整内核链接（Bootstrap=0）执行记录](docs/26-full-kernel-link.md)
 
 ## 约束提醒
 

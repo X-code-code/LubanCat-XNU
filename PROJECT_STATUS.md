@@ -1,5 +1,15 @@
 # 项目状态
 
+## 2026-12-29 完整 XNU 内核链接成功（原生 arm64 MH_EXECUTE）
+
+- 【主机验证】在独立实验树补齐归档输入并完成 `XNU_BOOTSTRAP=0` 完整链接（退出码 0）：
+  - 为无 eMMC 驱动补上 `LinkStubs.c` weak“无驱动拒绝”定义（返回 0，不伪造 root 已验证）+ `build-link-stubs.py`，补入 `build-mockfs-fixture.py`（此前板级 archive 计划遗漏），均加入 `board/lubancat4/board.toml`/`lubancat4_defconfig`；
+  - 获取并重建 `libpthread-519.120.4 @ c0e60fb5`、`corecrypto-2023 @ 11fba65b`（codeload 多次超时，改按 GitHub API tree 逐文件校验 Git blob SHA 并重建精确 commit 树/提交对象），编译 `corecrypto_kext` 529 个 C 源 0 失败，命名空间归档与内核重复符号 0、缺失内核名 0；
+  - 编译 `ArmDTPlatform`、兼容版 `ArmCpu @ 93a5030`（4 个 SoC 补丁全应用）、兼容版 `AppleKeyStoreState @ 8c70daf`、`SoftwareAES` + bindings、`libpthread_kernel.a`、`libmockfs_fixture.a`、`libLinkStubs.a` 全部通过对象审计；
+  - 真实链接产物：`mach.development.bcm2837.unstripped.noctf` **18,165,728 B**，SHA-256 `b49c423302cb30d1f0f3d7ec770d1b138fc22ebc1797b8ac4a8e1cac5f5ce576`（arm64 MH_EXECUTE，flags `NOUNDEFS|PIE`，`__TEXT` vmaddr `0xfffffff007004000`，全局定义符号 22,599）；strip 版 `mach.development.bcm2837` 14,390,864 B，SHA-256 `17cbdaee8e652521aee6b95f0afb50769adb05d7ed734cd280fb74fdb73d0310`；日志 0 未定义符号/0 编译器链接器错误；`verify-xnu-kernel-link.py` 全部检查通过。
+- 【主机验证 / 源码确认】完整链接过程发现组件版本 pin 不一致：`ArmCpu` manifest `3c8744fc` 与 UniXNU catalog `42c850d5` 均不兼容 SoC `10df4ce8` 的 4 个补丁（需 `93a5030`）；`AppleKeyStoreState` 新 revision 使用 XNU 10063 不存在的 `VNODE_LOOKUP_NOFOLLOW_ANY`（实验用 `8c70daf`）；`ArmDTPlatform` manifest/catalog 不同但现有源码可编译。实验树采用兼容版本，未改 `manifests/upstream.tsv`/`third_party` 缓存，待后续统一修复依赖锁定（详 `docs/26`）。
+- 【尚未确认】该内核衍生物尚未 prelink（需要 Apple IPSW kernelcache/trustcache）、未生成 ADT/payload、未做 QEMU/实机启动；`board/lubancat4` 仍保持 `example=true`、`dram_size=0x0`、无 `[userdata]`。下一步为只读外部 TF 卡 UEFI 启动采集真实 `MEMMAP:`/探针数据，并统一修复上述组件版本 pin。
+
 ## 2026-12-29 第 3–8 轮：主机侧启动链、内存/存储模型、自动化、探针与差异分析
 
 - 【主机验证】第 3 轮：核对 U-Boot `boot.scr`→launcher→UEFI→DarwinBoot→XNU 启动链与 `boot_args` 0x480 字节 ABI（`docs/20`）；新增 `scripts/remote/check_boot_artifacts.py`，对远端 launcher 产物实际 PASS：`boot.scr`/`boot-std.scr` 双 CRC 与 `0xffffffff`/`0` 终止词/`0xa000000`/`booti` 交接、无写盘命令、`uefi-launcher.img` ARM64 头与内嵌 `0x500000` FV 逐字节一致、5 个必需 PE32+/AArch64 模块及 workspace 346 个 EFI、无 `NorFlashDxe.efi`、`SHA256SUMS.txt` 9 项均通过；`tests/test_boot_artifacts.py` 5 项正向/反例测试通过。
@@ -91,10 +101,10 @@
 
 - 【尚未确认】Windows 本机仅装 PowerShell 5.1，`scripts/local/*.ps1` 要求 PowerShell 7；当前同步与校验通过原生 `ssh`/`scp`/`git bundle` 等价执行。
 - 【尚未确认】**零实机验证**：UEFI 内存图（`MEMMAP:`）、LubanCat-4 V1 上 UEFI/内核特权级寄存器实测、外部 TF 启动验证均待后续硬件阶段；eMMC 容量/扇区已由 Ubuntu 只读勘测确认（见 `docs/14`）。
-- 【尚未确认】XNU 71 项补丁已验证可应用，bootstrap 编译已产出 1,010 个真实对象，但完整内核链接仍受 `_native_emmc_root_trusted` 配置/补丁不一致及 `libpthread`、`corecrypto-2023` 等真实 archive 源缺失阻塞；尚未生成内核镜像或启动。
+- 【尚未确认】XNU 71 项补丁与 1,010 个对象已验证；完整 `XNU_BOOTSTRAP=0` 原生内核链接已于 2026-12-29 在独立实验树成功（`mach.development.bcm2837.unstripped.noctf` 18,165,728 B，详见 `docs/26`），但尚未 prelink/打包/启动；依赖版本 pin 不一致待统一修复。
 
 ## 下一步建议（纯软件优先）
 
-1. 决策 `_native_emmc_root_trusted`（接入审计后的 `Rk3588Emmc` 或为不接入该驱动的板级配置有条件禁用 `rk3588-root-trust` 调用），随后获取 `libpthread-519.120.4`、`corecrypto-2023` 等锁定源码并运行各 archive builder，完成 `XNU_BOOTSTRAP=0` 的完整内核链接；不要伪造桩或忽略未解析符号。
-2. 审阅 `Rk3588Emmc` ADMA2 `< 4 GiB` DMA 限制与 `UniXNU` 内存窗口配置；待用户完成实机只读采集（`collect-board-info.sh`）并从外部 TF 卡启动 `uefi-launcher.img` 获取 `MEMMAP:` 后，回填 `board/lubancat4/` 内存与存储参数。
+1. 统一修复依赖锁定：对照 UniXNU catalog/SoC 补丁/参考板记录核对 `ArmCpu`、`AppleKeyStoreState`、`ArmDTPlatform` 等 revision，更新 `manifests/upstream.tsv`、`third_party/` 缓存与检查脚本（`check-profile.py`），使完整链接脱离实验树临时兼容版本；保留 `LinkStubs.c` 的 weak 拒绝语义直到招入审计后的 `Rk3588Emmc`。
+2. 审阅 `Rk3588Emmc` ADMA2 `< 4 GiB` DMA 限制与 `UniXNU` 内存窗口配置；如获授权，在外部 TF 卡上只读启动 `uefi-launcher.img` 并采集串口 `CatintoshProbe`/`MEMMAP:`；之后才回填 `board/lubancat4/` 内存与存储参数并进入 prelink/payload（当前不下载大型 IPSW）。
 3. 严禁向板载 eMMC 刷写 `RK3588_NOR_FLASH.img` / `lbc-4_EFI.itb`（会导致原引导被覆盖且 `rkdeveloptool rd 3` 失效）。
