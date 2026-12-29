@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+- 首次在 LubanCat-4 V1 实机运行原生 XNU 23.6.0（使用 `r2` 裸 `prelinked` 内核）：`UniXNU` 自动加载 `\EFI\UniXNU\unixnu.toml`、`DarwinBoot` 分配 `[0x41004000, 0xC1004000)` 并交接，内核输出 `kprintf initialized`、`Serial mode specified: 00000003`、`Darwin Kernel Version 23.6.0`，先后完成 `vm_mem_bootstrap`/`pmap_steal`/`kmem`/`zalloc` 后停于 `panic: kalloc.c:1779 Assertion failed: n_zones_sig + n_zones_type + 1 <= 32`，随后 `t=90s` 由 `UniXNUBootWdt` 自动复位回原 Ubuntu。
 - 完成最小单核 XNU 诊断启动载荷准备与离线复核：新增 `build_diag_payload.py`、`verify_darwinboot_payload.py`、`uboot_diag_script.py`、`diagnose_xnu_serial.py` 及对应测试；以 `r2` 裸 `prelinked` 内核产出可替换内核载荷包与离线 64 MiB FAT 镜像（保存在 Git 忽略目录 `output/diag-payload-20261229/`），通过真实 `DarwinBoot` C 测试与 15/15 实机 `MEMMAP` 回放（主机模型候选），见 [docs/29](docs/29-minimal-xnu-diag-payload.md)。
 - 回放 4 份原始串口日志的 15 个内存图，补齐 Shell 阶段 2,769 MiB 低地址连续段。修复 DarwinBoot 窗口选址和跨 4 GiB DMA 判定，新增裸内核及临时 ADT 主机检查。新版只读探针增加 `CLIDR_EL1`，尚未上板。见 [docs/28](docs/28-native-handoff-review.md)。
 - 完成 LubanCat-4 V1 首次 `COM7` 串口开机日志、U-Boot 2017.09 只读探测、引导区备份校验、`/boot/firmware` 仅新增 2 个启动文件、首次 `UniXNULubanCat4` UEFI 与 `UniXNU 0.1.0` 实机点亮、真实 `MEMMAP:` 采集（`< 4 GiB` 最大连续空闲 `2,774–2,791 MiB`）及 UEFI Shell `CatintoshProbe.efi` EL1 18 项硬件寄存器直读；新增 [docs/27](docs/27-first-real-uefi-and-probe.md)。

@@ -1,5 +1,16 @@
 # 项目状态
 
+## 2026-12-29 首次 LubanCat-4 V1 原生 XNU 23.6.0 实机启动（到达 `zalloc` 阶段）
+
+- 【实机验证】按用户批准向 `/boot/firmware/EFI/UniXNU/` 新增 3 个文件（`unixnu.toml`、`Payloads/kernel.macho`［`r2` 裸 `prelinked` `17cbdaee...73d0310`］、`Payloads/kernel.macho.adt`［`d638d65c...f0`］）；部署后 `/boot/firmware` 共 `247` 文件，新增 `3/3`、`uefi-launcher.img`/`CatintoshProbe.efi` 及原有 **`242/242`** 文件 SHA-256 全部通过，零覆盖。
+- 【实机验证】`COM7`（`1500000 8N1`）完整捕获 `logs/uart-xnu-diag-20261229-154800-036.log`（`139,569` B，`2,368` 行）：
+  - U-Boot 2017.09 实测 `fdt_blob=0xeb9f9978`，`fatload`/`booti` 启动 `UniXNULubanCat4`；`UniXNU` 自动加载 `\EFI\UniXNU\unixnu.toml`（`default 0 'exit', timeout -1 ms, input yes`），人工选 `2`（`xnu-diag`）并 `Enter` 确认成功进入 `DarwinBoot`。
+  - **`DarwinBoot` 实机分配与主机模型逐字节一致**：`va=0xFFFFFFF007004000 pa=0x41004000 args=0x41E90000 entry=0x414145B8 owned=0x80000000`（`[0x41004000, 0xC1004000)`，2048 MiB），`CurrentEL 1`、`SCTLR_EL1=0x30D0180D`、`ID_AA64MMFR0_EL1=0x101122`、`video=0xEDEF0000 1920x1080 32bpp`；`ExitBootServices` 前 `UniXNUBootWdt` 最后一次喂狗（窗口约 89 s）。
+  - **首次在 LubanCat-4 V1 观察到原生 XNU 23.6.0 执行**：依次打印 `reached phase 4`、`kprintf initialized`、`Serial mode specified: 00000003`、`initialize_screen`、`Darwin Kernel Version 23.6.0`、`kernel_bootstrap: vm_mem_bootstrap`、`pmap_steal`、`reached phase 5`、`pmap_startup() 45936 microsec`、`vm_page_bootstrap: 512480 free pages, 11808 wired pages`、`kmem`、`reached phase 6`、`vm_compressor_mode is 8`、`zalloc`、`VM bootstrap done: 39 maps, 112 entries and 115 holes left`。
+  - **首个实机停点（在 `EARLY_BOOT` / `prng_random` / `trust_cache_runtime_init` 之前）**：`kernel_startup_initialize_upto[7, rank 2]: 0xfffffff0079d3db8(0)` → `panic(cpu 0 caller 0xfffffff0079d12c0): kalloc.c:1779 Assertion failed: n_zones_sig + n_zones_type + 1 <= 32` → `MACH Reboot`（约 t=90 s 由 `UniXNUBootWdt` 硬件看门狗复位回到原 Ubuntu `Linux 6.1.118`，当前 SSH 在线）。
+  - 另实测记录：`pe_arm_map_interrupt_controller: failed to find the interrupt-controller.` 与 `pe_arm_init_debug: failed to find cpu-debug-interface`（待核对是否为 ArmCpu 接管 GICv3 前的预期提示）。
+- 【源码确认 / 技术推测】`osfmk/kern/kalloc.c:450,1506–1546,1763–1780` 显示 `kt_fixed_zones` 为 `TUNABLE` 启动参数；精简裸内核缺少大量 kext `kalloc_type` 大小类，怀疑默认 `kt_fixed_zones` 预算集中分配导致某单一尺寸类 `n_zones_sig + n_zones_type + 1 > 32`（`kt_zones_for_size[32]` 栈数组上界）。待 OpenCode 完成 `source` 内核后结合 `KT_OPTIONS_DEBUG` / `kt_fixed_zones` 核查；并记录 `parse_serial_log.py` / `diagnose_xnu_serial.py` 对串口折行（`owned=0x80000\n000`）与 ` DDR ` 前导空格的待修细节。
+
 ## 2026-12-29 最小单核 XNU 诊断启动载荷准备与离线复核
 
 - 【源码确认】完成 `UniXNU` / `DarwinBoot` / `uefi-orangepi5` 介质发现与加载机制审计：现有 `uefi-launcher.img`（`189a9d3-unixnu`）已内建 `UniXNU.efi`/`UniXNUDxe.efi`/`DarwinBoot.efi`，无需重编固件或额外 EFI 程序；`UniXNU` 枚举 FAT 卷读取 `\EFI\UniXNU\unixnu.toml`（不校验卷标），`path = "Payloads/kernel.macho"` 自动配对同名 `.adt`，无 IPSW/RAMDisk/TrustCache/GpuAddon/vroot 时最小组合为 `unixnu.toml + kernel.macho + kernel.macho.adt`；`Toml.c` 支持负整数，`timeout = -1` + `default = "exit"` 阻止自动启动并保留退出至 UEFI Shell。
