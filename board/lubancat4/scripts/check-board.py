@@ -23,8 +23,8 @@ def check_console_args(args):
         raise ValueError("DEVELOPMENT needs -enable_kprintf_spam for early kprintf")
 
 
-def check_uart_adt(blob):
-    """独立回读 UniXNU 刚生成的 ADT，按 XNU 看到的字节序和默认值复算 UART2。"""
+def read_adt(blob):
+    """独立回读 UniXNU 生成的二进制 ADT。"""
     nodes = {}
 
     def read_node(pos, parent):
@@ -49,6 +49,12 @@ def check_uart_adt(blob):
 
     if read_node(0, "") != len(blob):
         raise ValueError("inconsistent ADT length")
+    return nodes
+
+
+def check_uart_adt(blob):
+    """按 XNU 看到的字节序和默认值复算 UART2。"""
+    nodes = read_adt(blob)
     arm = "/device-tree/arm-io"
     child, base, span = struct.unpack("<QQQ", nodes[arm]["ranges"])
     uart = nodes[arm + "/uart16550"]

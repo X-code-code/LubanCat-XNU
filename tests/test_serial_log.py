@@ -56,12 +56,13 @@ class ProbeAudit(unittest.TestCase):
     def test_simulation_el1_and_el2(self):
         el1 = AUDIT.simulate_output(PROBE, 4)
         self.assertFalse(el1['simulation']['el2_lines_included'])
-        self.assertEqual(len(el1['simulation']['records']), 18)
+        self.assertEqual(len(el1['simulation']['records']), 19)
+        self.assertIn('CLIDR_EL1', LOG.parse_serial_text(''.join(el1['simulation']['lines']))['probe']['registers'])
         self.assertEqual(el1['simulation']['records'][1]['register'], 'MPIDR_EL1')
         self.assertFalse(el1['simulation']['hardware_executed'])
         el2 = AUDIT.simulate_output(PROBE, 8)
         self.assertTrue(el2['simulation']['el2_lines_included'])
-        self.assertEqual(len(el2['simulation']['records']), 21)
+        self.assertEqual(len(el2['simulation']['records']), 22)
         self.assertEqual([r['register'] for r in el2['simulation']['records'][-3:]],
                          ['HCR_EL2', 'SCTLR_EL2', 'TCR_EL2'])
         parsed = LOG.parse_serial_text(''.join(el2['simulation']['lines']))
@@ -94,7 +95,7 @@ class SerialParser(unittest.TestCase):
     def test_healthy_log(self):
         report = LOG.parse_serial_text(self.healthy_log())
         self.assertTrue(report['summary']['probe_seen'])
-        self.assertEqual(report['summary']['probe_register_count'], 18)
+        self.assertEqual(report['summary']['probe_register_count'], 19)
         self.assertEqual(report['probe']['registers']['MIDR_EL1'], 0x1000000000000003)
         self.assertEqual(report['darwinboot']['loader_el'], 1)
         self.assertEqual(report['darwinboot']['window_auto']['size'], 0xE0000000)
@@ -112,6 +113,20 @@ class SerialParser(unittest.TestCase):
         self.assertEqual(report['summary']['error_count'], 0)
         self.assertEqual(report['summary']['warning_count'], 0)
         self.assertFalse(report['summary']['el2_registers_present'])
+
+    def test_prompt_embedded_memmap_and_old_probe(self):
+        text = ('Catintosh CTR_EL0 0x84448004\r\n' +
+                '    \x1b[25;:0H' + MEMMAP_BLOCK + '\r\n' +
+                'Shell> \x1b[40m' + MEMMAP_BLOCK + '\r\n' +
+                'or any other key to continue.' + MEMMAP_BLOCK)
+        report = LOG.parse_serial_text(text)
+        self.assertEqual(report['summary']['memmap_block_count'], 3)
+        self.assertEqual([b['line'] for b in report['memmap']['blocks']], [2, 5, 8])
+        self.assertFalse(report['warnings'])
+        self.assertEqual(report['probe']['registers'], {'CTR_EL0': 0x84448004})
+        bad = LOG.parse_serial_text(text + '\nShell> MEMMAP: broken\npanic(cpu 0)')
+        self.assertIn('line 11', bad['memmap']['error'])
+        self.assertEqual(bad['summary']['panic_count'], 1)
 
     def test_panic_and_refusals(self):
         text = (

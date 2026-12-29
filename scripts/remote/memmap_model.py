@@ -4,7 +4,7 @@
 不连接开发板、不改写 board.toml、不执行固件。输入是 UniXNUMemMapDxe 输出的日志文本：
     MEMMAP: <why>, <n> descriptors, <free> MiB conventional, largest run <MiB> MiB at 0x<start>
     MEMMAP:   0x<start>-0x<end>  <MiB> MiB  <type>
-输出 JSON：逐块校验结果、空闲/最大连续段、DarwinBoot `DarwinWindowStart` /
+输出 JSON：逐块校验结果、空闲/最大连续段、DarwinBoot `AllocateWindow` / `DarwinWindowStart` /
 `DarwinWindowExclusions` / `DarwinDynamicHighWindowSize` 的 Python 模型结果，以及
 Rk3588Emmc ADMA2 32-bit DMA（< 4 GiB）可达性报告。
 """
@@ -21,6 +21,7 @@ MAX_WINDOW = 0x400000000        # 16 GiB
 MIN_WINDOW = 0x10000000         # 256 MiB
 DMA_LIMIT = 0x100000000         # Rk3588Emmc ADMA2: 32-bit physical address (< 4 GiB)
 MAX_U64 = (1 << 64) - 1
+ANSI_RE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
 
 MEM_TYPES = {
     'reserved': 0, 'loader code': 1, 'loader data': 2, 'boot services code': 3,
@@ -58,7 +59,15 @@ def parse_memmap_blocks(text):
             current = None
 
     for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.rstrip('\r\n')
+        # UEFI may redraw the cursor or print a prompt without a newline.
+        # Keep the record itself strict, including its trailing fields.
+        line = ANSI_RE.sub('', raw)
+        marker = line.find('MEMMAP:')
+        if marker < 0:
+            if current is not None and line.strip():
+                finish()
+            continue
+        line = line[marker:]
         header = HEADER_RE.match(line)
         if header:
             finish()
@@ -85,6 +94,8 @@ def parse_memmap_blocks(text):
             type_name = match.group('type')
             if type_name not in MEM_TYPES:
                 raise MemmapError(f'line {number}: unknown memory type {type_name!r}')
+            if end > MAX_U64:
+                raise MemmapError(f'line {number}: range exceeds 64-bit address space')
             if end <= start:
                 raise MemmapError(f'line {number}: end {end:#x} <= start {start:#x}')
             if (end - start) >> 20 != mib:
@@ -97,8 +108,7 @@ def parse_memmap_blocks(text):
                 'type': MEM_TYPES[type_name], 'type_name': type_name,
             })
             continue
-        if current is not None and line.strip():
-            finish()
+        raise MemmapError(f'line {number}: malformed MEMMAP record: {line[:160]}')
     finish()
     if not blocks:
         raise MemmapError('no MEMMAP block found')
@@ -143,7 +153,7 @@ def validate_block(block):
         raise MemmapError(f'block at line {block["line"]}: largest run summary '
                           f'{block["best_mib"]} MiB @ {block["best_start"]:#x} != '
                           f'{best_bytes >> 20} MiB @ {best_start:#x}')
-    block['descriptors'] = descriptors
+    # Validate in address order but preserve the firmware order for AllocateWindow.
     block['free_bytes'] = free_bytes
     block['best_run'] = {'start': best_start, 'bytes': best_bytes}
 
@@ -171,6 +181,19 @@ def darwin_run_end(descriptors, free_only, address, limit):
                     extended = True
         if not (extended and address < limit):
             return min(address, limit)
+
+
+def darwin_allocate_window(descriptors, offset, size):
+    """First whole free run that fits, assuming AllocatePages succeeds."""
+    for desc in descriptors:
+        span = _descriptor_range(desc, True)
+        if not span:
+            continue
+        start, end = span
+        candidate = ((start + BLOCK_SIZE - 1) & ~(BLOCK_SIZE - 1)) + offset
+        if candidate + size <= darwin_run_end(descriptors, True, end, MAX_U64):
+            return candidate
+    return None
 
 
 def darwin_usable_next(descriptors, address, limit):
@@ -335,24 +358,50 @@ def dma_report(descriptors, window_base, window_size, limit=DMA_LIMIT):
         'window_fully_below_limit': window_end <= limit,
         'window_part_below_limit': max(0, min(window_end, limit) - window_base),
         'bounce_buffer_possible': largest[1] >= 0x10000,
-        'window_dma_safe_without_bounce': window_base < limit,
+        'window_dma_safe_without_bounce': window_end <= limit,
     }
 
 
 def analyze_block(block, window_size=WINDOW_SIZE, head_size=0x4000000, floor=0,
-                  excluded_slots=0):
+                  excluded_slots=0, kernel_base=0, window_auto=True):
+    if not MIN_WINDOW <= window_size <= MAX_WINDOW or window_size % 0x200000:
+        raise MemmapError('window size must be 256 MiB to 16 GiB in 2 MiB steps')
+    if not 0 <= kernel_base <= MAX_U64 - window_size or kernel_base % PAGE_SIZE:
+        raise MemmapError('kernel base must be 4 KiB aligned and fit with the window in 64 bits')
+    if not 0 <= excluded_slots <= 4096:
+        raise MemmapError('expected 0..4096 excluded slots')
+    if not 0 <= floor <= MAX_U64 or (floor and not excluded_slots):
+        raise MemmapError('a nonzero window floor requires an excluded table and a valid address')
+    if excluded_slots and (head_size <= 0 or head_size % 0x4000):
+        raise MemmapError('span head size must be positive and 16 KiB aligned')
     descriptors = block['descriptors']
-    dynamic_size, dynamic_detail = darwin_dynamic_high_window_size(descriptors)
-    effective_size = dynamic_size if excluded_slots else window_size
-    candidate, candidate_usable = darwin_window_start(
-        descriptors, BLOCK_SIZE, 0, head_size, effective_size, floor=floor)
+    offset = kernel_base & (BLOCK_SIZE - 1)
+    dynamic_size, dynamic_detail = darwin_dynamic_high_window_size(descriptors, fallback_size=window_size)
+    effective_size = window_size
     exclusions = None
     excluded_bytes = 0
-    if excluded_slots and candidate:
-        table, excluded_bytes, count = darwin_window_exclusions(
-            descriptors, candidate, effective_size, excluded_slots)
-        exclusions = {'capacity': excluded_slots, 'count': count,
-                      'bytes': excluded_bytes, 'ranges': table[:count]}
+    if not excluded_slots:
+        candidate = darwin_allocate_window(descriptors, offset, window_size)
+        candidate_usable = window_size if candidate is not None else 0
+    else:
+        if window_auto and kernel_base <= MAX_U64 - dynamic_size:
+            effective_size = dynamic_size
+        candidate, candidate_usable = darwin_window_start(
+            descriptors, BLOCK_SIZE, offset, head_size, effective_size, floor=floor)
+        if not candidate and effective_size != window_size:
+            # AllocateSpan retries the configured size with a recomputed reserve.
+            head_size += max(BLOCK_SIZE, window_size // 64) - max(BLOCK_SIZE, effective_size // 64)
+            effective_size = window_size
+            if head_size > 0:
+                candidate, candidate_usable = darwin_window_start(
+                    descriptors, BLOCK_SIZE, offset, head_size, effective_size, floor=floor)
+        if candidate:
+            table, excluded_bytes, count = darwin_window_exclusions(
+                descriptors, candidate, effective_size, excluded_slots)
+            exclusions = {'capacity': excluded_slots, 'count': count,
+                          'bytes': excluded_bytes, 'ranges': table[:count]}
+        else:
+            candidate = None
     return {
         'why': block['why'],
         'line': block['line'],
@@ -362,18 +411,22 @@ def analyze_block(block, window_size=WINDOW_SIZE, head_size=0x4000000, floor=0,
         'largest_run': {'start': block['best_run']['start'], 'mib': block['best_run']['bytes'] >> 20},
         'dynamic_high_window': {'size': dynamic_size, **dynamic_detail},
         'window_model': {
+            'allocator': 'AllocateSpan' if excluded_slots else 'AllocateWindow',
+            'kernel_base': kernel_base,
+            'offset': offset,
             'config_size': window_size,
             'effective_size': effective_size,
-            'head_size': head_size,
+            'head_size': head_size if excluded_slots else None,
             'floor': floor,
             'start': candidate,
-            'start_hex': f'{candidate:#x}' if candidate else None,
+            'start_hex': f'{candidate:#x}' if candidate is not None else None,
+            'end_exclusive': candidate + effective_size if candidate is not None else None,
             'usable_bytes': candidate_usable,
             'excluded': exclusions,
             'excluded_bytes': excluded_bytes,
-            'usable_after_exclusions': candidate_usable - excluded_bytes if candidate else 0,
+            'usable_after_exclusions': effective_size - excluded_bytes if candidate is not None else 0,
         },
-        'dma': dma_report(descriptors, candidate, effective_size) if candidate else None,
+        'dma': dma_report(descriptors, candidate, effective_size) if candidate is not None else None,
     }
 
 
@@ -386,16 +439,21 @@ def main():
     parser.add_argument('--log', required=True, help='含 MEMMAP 块的串口日志文件')
     parser.add_argument('--block', choices=['last', 'all'], default='last')
     parser.add_argument('--window-size', type=lambda x: int(x, 0), default=WINDOW_SIZE)
-    parser.add_argument('--head-size', type=lambda x: int(x, 0), default=0x4000000)
+    parser.add_argument('--kernel-base', type=lambda x: int(x, 0), default=0,
+                        help='Mach-O 最低非空段虚拟地址，默认按 0 偏移模拟')
+    parser.add_argument('--head-size', type=lambda x: int(x, 0), default=0x4000000,
+                        help='仅 AllocateSpan 使用，含初次尝试的预留空间')
+    parser.add_argument('--no-window-auto', action='store_true', help='模拟 window-auto=0')
     parser.add_argument('--floor', type=lambda x: int(x, 0), default=0)
     parser.add_argument('--excluded-slots', type=int, default=0)
     parser.add_argument('--json-out', help='可选 JSON 报告输出')
     args = parser.parse_args()
     try:
-        blocks = parse_memmap_blocks(Path(args.log).read_text(errors='replace'))
+        blocks = parse_memmap_blocks(Path(args.log).read_text(encoding='utf-8', errors='replace'))
         selected = blocks if args.block == 'all' else [blocks[-1]]
         analyses = [analyze_block(block, args.window_size, args.head_size, args.floor,
-                                  args.excluded_slots) for block in selected]
+                                  args.excluded_slots, args.kernel_base, not args.no_window_auto)
+                    for block in selected]
     except (OSError, MemmapError) as error:
         print(f'FAIL memmap: {error}', file=sys.stderr)
         return 1
@@ -405,10 +463,13 @@ def main():
         'board_policy': {'writes_board_toml': False, 'example_required': True, 'dram_size_required': '0x0'},
     }
     if args.json_out:
-        Path(args.json_out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
+        Path(args.json_out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    failed = False
     for index, analysis in enumerate(analyses, 1):
         window = analysis['window_model']
-        print(f"PASS MEMMAP block {index}: why={analysis['why']!r} "
+        status = 'PASS' if window['start'] is not None else 'FAIL'
+        failed |= status == 'FAIL'
+        print(f"{status} MEMMAP block {index}: why={analysis['why']!r} "
               f"free={analysis['free_mib']} MiB largest={analysis['largest_run']['mib']} MiB "
               f"@{analysis['largest_run']['start']:#x} window={window['start_hex']} "
               f"dynamic={analysis['dynamic_high_window']['size']:#x}")
@@ -417,7 +478,7 @@ def main():
             print(f"  DMA(<4GiB): window_fully_below={dma['window_fully_below_limit']} "
                   f"largest_free={dma['largest_free_run_below_limit']['bytes']:#x} "
                   f"bounce={dma['bounce_buffer_possible']}")
-    return 0
+    return int(failed)
 
 
 if __name__ == '__main__':

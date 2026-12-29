@@ -178,7 +178,7 @@ def parse_serial_text(text, source='<text>'):
                 'descriptor_count': block['descriptor_count'], 'free_mib': block['free_mib'],
                 'best_mib': block['best_mib'], 'best_start': block['best_start'],
             } for block in blocks]
-        except Exception as error:  # noqa: BLE001 - keep parsing rest of log on bad MEMMAP
+        except module.MemmapError as error:
             if 'no MEMMAP block found' not in str(error):
                 report['memmap']['error'] = str(error)
                 report['warnings'].append({'kind': 'memmap_parse_error', 'text': str(error)})
@@ -198,7 +198,7 @@ def parse_serial_text(text, source='<text>'):
 
 
 def parse_serial_file(path):
-    return parse_serial_text(Path(path).read_text(errors='replace'), str(path))
+    return parse_serial_text(Path(path).read_text(encoding='utf-8', errors='replace'), str(path))
 
 
 def main():
@@ -212,7 +212,7 @@ def main():
         print(f'FAIL serial log: {error}', file=sys.stderr)
         return 1
     if args.json_out:
-        Path(args.json_out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
+        Path(args.json_out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     summary = report['summary']
     print(f"PARSED serial log: lines={report['lines_total']} probe_regs={summary['probe_register_count']} "
           f"memmap_blocks={summary['memmap_block_count']} handoff={summary['handoff_to_kernel']} "

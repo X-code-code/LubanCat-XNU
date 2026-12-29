@@ -66,6 +66,8 @@ U64 efi_main(void *image, SystemTable *table) {
     REPORT(ID_AA64MMFR2_EL1);
     REPORT(ID_AA64DFR0_EL1);
     REPORT(CTR_EL0);
+    // Linux derives effective CTR.IDC from the cache levels of unification.
+    REPORT(CLIDR_EL1);
     REPORT(DCZID_EL0);
     REPORT(CNTFRQ_EL0);
     REPORT(SCTLR_EL1);
