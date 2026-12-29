@@ -128,6 +128,256 @@ class XnuSerialDiagTests(unittest.TestCase):
         self.assertFalse(r['milestones']['observed_native_xnu_execution'])
         self.assertIn('F02_UNIXNU_CONFIG_NOT_LOADED', r['matched_fault_ids'])
 
+    def test_trustcache_interface_missing_and_stale_variants(self):
+        cases = [
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'panic(cpu 0 caller 0xfffffff0077683a0): image4 interface not available @kern_trustcache.c:472\n',
+                'img4_interface_missing',
+                None,
+                'not_observed',
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'panic(cpu 0 caller 0xfffffff0077683c0): amfi interface not available @kern_trustcache.c:475\n',
+                'amfi_interface_missing',
+                None,
+                'not_observed',
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'panic(cpu 0 caller 0xfffffff0077683e0): amfi interface is stale: 1 @kern_trustcache.c:478\n',
+                'amfi_interface_stale',
+                1,
+                'not_observed',
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'unable to load static trust cache: interface not supported\n',
+                'passed_or_skipped_to_next_step',
+                None,
+                'interface_unsupported',
+            ),
+        ]
+        for log, expected_rt, expected_ver, expected_static in cases:
+            with self.subTest(expected_rt=expected_rt, expected_static=expected_static):
+                r = MOD.diagnose_serial_text(log)
+                tc = r['details']['trustcache']
+                self.assertEqual(tc['runtime_init_result'], expected_rt)
+                self.assertEqual(tc['amfi_interface_version'], expected_ver)
+                self.assertEqual(tc['static_cache_status'], expected_static)
+                cp = r['details']['post_trustcache_checkpoints']['steps']['trust_cache_init']
+                self.assertTrue(cp['entered'])
+                self.assertFalse(cp['passed'])
+
+    def test_static_trustcache_missing_failed_skipped_and_loaded(self):
+        cases = [
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'no external trust caches found (segment length is zero)\n'
+                'kernel_bootstrap: OSKextRemoveKextBootstrap\n',
+                'missing_zero_length',
+                True,
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'unable to find chosen/memory-map in the device tree: -1\n',
+                'memory_map_missing',
+                False,
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'attempting to load 1 external trust cache modules\n'
+                'failed to load static trust cache module: 0 @kern_trustcache.c:1200\n',
+                'load_failed',
+                False,
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'Unexpected /chosen/memory-map/TrustCache property size 8 != 16 @kern_trustcache.c:1001\n',
+                'load_failed',
+                False,
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'attempting to load 1 external trust cache modules\n'
+                'skipping engineering trust cache module: 0\n'
+                'completed loading external trust cache modules\n'
+                'kernel_bootstrap: OSKextRemoveKextBootstrap\n',
+                'skipped_only',
+                True,
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'attempting to load 1 external trust cache modules\n'
+                'loaded external trust cache module: 0\n'
+                'completed loading external trust cache modules\n'
+                'kernel_bootstrap: OSKextRemoveKextBootstrap\n',
+                'loaded',
+                True,
+            ),
+            (
+                'kernel_bootstrap: trust_cache_init\n'
+                'kernel_bootstrap: OSKextRemoveKextBootstrap\n',
+                'indeterminate_passed_trust_cache_init',
+                True,
+            ),
+        ]
+        for log, expected_status, expected_tc_passed in cases:
+            with self.subTest(expected_status=expected_status):
+                r = MOD.diagnose_serial_text(log)
+                tc = r['details']['trustcache']
+                self.assertEqual(tc['static_cache_status'], expected_status)
+                self.assertEqual(tc['runtime_init_result'], 'passed_or_skipped_to_next_step')
+                self.assertEqual(
+                    r['details']['post_trustcache_checkpoints']['steps']['trust_cache_init']['passed'],
+                    expected_tc_passed,
+                )
+
+    def test_post_trustcache_checkpoints_distinguish_enter_vs_pass(self):
+        # Enter OSKextRemoveKextBootstrap and panic there: passed trust_cache_init only.
+        log1 = (
+            'kernel_bootstrap: trust_cache_init\n'
+            'kernel_bootstrap: OSKextRemoveKextBootstrap\n'
+            'panic(cpu 0): fault during kext bootstrap removal\n'
+        )
+        cp1 = MOD.diagnose_serial_text(log1)['details']['post_trustcache_checkpoints']
+        self.assertEqual(cp1['highest_state'], 'OSKextRemoveKextBootstrap_entered')
+        self.assertTrue(cp1['steps']['trust_cache_init']['passed'])
+        self.assertTrue(cp1['steps']['OSKextRemoveKextBootstrap']['entered'])
+        self.assertFalse(cp1['steps']['OSKextRemoveKextBootstrap']['passed'])
+        self.assertFalse(cp1['steps']['machine_lockdown']['entered'])
+
+        # Reach machine_lockdown and panic before PE_lockdown_iokit.
+        log2 = (
+            'kernel_bootstrap: trust_cache_init\n'
+            'kernel_bootstrap: OSKextRemoveKextBootstrap\n'
+            'lockdown_mode: lockdown mode in nvram is off\n'
+            'kernel_bootstrap: machine_lockdown\n'
+            'kernel_do_post - done\n'
+            'panic(cpu 0): fault before PE_lockdown_iokit\n'
+        )
+        cp2 = MOD.diagnose_serial_text(log2)['details']['post_trustcache_checkpoints']
+        self.assertEqual(cp2['highest_state'], 'machine_lockdown_entered')
+        self.assertTrue(cp2['steps']['OSKextRemoveKextBootstrap']['passed'])
+        self.assertTrue(cp2['steps']['machine_lockdown']['entered'])
+        self.assertFalse(cp2['steps']['machine_lockdown']['passed'])
+        self.assertIsNotNone(cp2['kernel_do_post_done_line'])
+
+        # Enter PE_lockdown_iokit and stop there (panic) -> passed machine_lockdown, NOT PE_lockdown_iokit.
+        log3 = (
+            'kernel_bootstrap: trust_cache_init\n'
+            'kernel_bootstrap: OSKextRemoveKextBootstrap\n'
+            'kernel_bootstrap: machine_lockdown\n'
+            'kernel_bootstrap: PE_lockdown_iokit\n'
+            'panic(cpu 0): fault inside lockdown iokit\n'
+        )
+        cp3 = MOD.diagnose_serial_text(log3)['details']['post_trustcache_checkpoints']
+        self.assertEqual(cp3['highest_state'], 'PE_lockdown_iokit_entered')
+        self.assertTrue(cp3['steps']['machine_lockdown']['passed'])
+        self.assertTrue(cp3['steps']['PE_lockdown_iokit']['entered'])
+        self.assertFalse(cp3['steps']['PE_lockdown_iokit']['passed'])
+
+        # Pass PE_lockdown_iokit into Waiting for root device.
+        log4 = (
+            'kernel_bootstrap: trust_cache_init\n'
+            'kernel_bootstrap: OSKextRemoveKextBootstrap\n'
+            'kernel_bootstrap: machine_lockdown\n'
+            'kernel_bootstrap: PE_lockdown_iokit\n'
+            'Waiting for root device\n'
+        )
+        cp4 = MOD.diagnose_serial_text(log4)['details']['post_trustcache_checkpoints']
+        self.assertEqual(cp4['highest_state'], 'PE_lockdown_iokit_passed')
+        self.assertTrue(cp4['steps']['PE_lockdown_iokit']['passed'])
+
+        # Intervening panic prevents claiming passed even if a later string appears.
+        log5 = (
+            'kernel_bootstrap: trust_cache_init\n'
+            'panic(cpu 0): early panic\n'
+            'kernel_bootstrap: OSKextRemoveKextBootstrap\n'
+        )
+        cp5 = MOD.diagnose_serial_text(log5)['details']['post_trustcache_checkpoints']
+        self.assertFalse(cp5['steps']['trust_cache_init']['passed'])
+
+    def test_timer_irq_not_inferred_from_clock_init_or_ticks(self):
+        log_no_irq = (
+            'pe_arm_map_interrupt_controller: failed to find the interrupt-controller.\n'
+            'pe_arm_init_debug: failed to find cpu-debug-interface\n'
+            'kernel_bootstrap: clock_init\n'
+            'FIPSPOST_KEXT [418487723] fipspost_post:141: start\n'
+            'FIPSPOST_KEXT [423707546] fipspost_post:186: all tests PASSED (217 ms)\n'
+        )
+        it = MOD.diagnose_serial_text(log_no_irq)['details']['interrupt_and_timer']
+        self.assertEqual(it['pe_arm_missing_interrupt_controller_lines'], [1])
+        self.assertEqual(it['pe_arm_missing_cpu_debug_lines'], [2])
+        self.assertTrue(it['clock_init_seen'])
+        self.assertFalse(it['clock_init_proves_timer_irq'])
+        self.assertEqual(it['fipspost_tick_samples'], [418487723, 423707546])
+        self.assertFalse(it['counter_advance_proves_timer_irq'])
+        self.assertFalse(it['first_timer_irq_observed'])
+        self.assertFalse(it['recurring_timer_irq_observed'])
+
+        log_first_irq = 'CAT_TIMER_IRQ cpu=0 intid=27 count=1 cntpct=123456 ctl=0x5\n'
+        it2 = MOD.diagnose_serial_text(log_first_irq)['details']['interrupt_and_timer']
+        self.assertTrue(it2['first_timer_irq_observed'])
+        self.assertFalse(it2['recurring_timer_irq_observed'])
+
+        log_multi_irq = (
+            'CAT_TIMER_IRQ cpu=0 intid=27 count=1 cntpct=123456 ctl=0x5\n'
+            'CAT_TIMER_IRQ cpu=0 intid=27 count=100 cntpct=24123456 ctl=0x5\n'
+            'ArmCpu: unexpected architectural IRQ 29 @ArmCpu.cpp:500\n'
+        )
+        it3 = MOD.diagnose_serial_text(log_multi_irq)['details']['interrupt_and_timer']
+        self.assertTrue(it3['first_timer_irq_observed'])
+        self.assertTrue(it3['recurring_timer_irq_observed'])
+        self.assertEqual(len(it3['armcpu_irq_errors']), 1)
+
+    def test_timer_requires_armcpu_ppi_and_distinct_counts(self):
+        log = 'CAT_TIMER_IRQ cpu=0 intid=30 count=100\n'
+        report = MOD.diagnose_serial_text(log)['details']['interrupt_and_timer']
+        self.assertFalse(report['first_timer_irq_observed'])
+        self.assertFalse(report['recurring_timer_irq_observed'])
+        log += 'CAT_TIMER_IRQ cpu=0 intid=27 count=1\n' * 2
+        report = MOD.diagnose_serial_text(log)['details']['interrupt_and_timer']
+        self.assertTrue(report['first_timer_irq_observed'])
+        self.assertFalse(report['recurring_timer_irq_observed'])
+
+    def test_replay_existing_real_xnu_diag_logs(self):
+        r2_path = ROOT / 'logs/uart-xnu-diag-20261229-154800-036.log'
+        r9_path = ROOT / 'logs/uart-xnu-diag-20261229-162035-611.log'
+        if not (r2_path.is_file() and r9_path.is_file()):
+            self.skipTest('local real XNU logs absent')
+        r2 = MOD.diagnose_serial_file(r2_path)
+        self.assertEqual(r2['matched_fault_ids'], ['F08_EARLY_PANIC'])
+        self.assertEqual(r2['details']['trustcache']['runtime_init_result'], 'not_observed')
+        self.assertEqual(r2['details']['post_trustcache_checkpoints']['highest_state'], 'not_reached')
+        self.assertTrue(r2['details']['interrupt_and_timer']['pe_arm_missing_interrupt_controller_lines'])
+        self.assertTrue(r2['details']['interrupt_and_timer']['pe_arm_missing_cpu_debug_lines'])
+        self.assertFalse(r2['details']['interrupt_and_timer']['clock_init_seen'])
+        self.assertFalse(r2['details']['interrupt_and_timer']['first_timer_irq_observed'])
+
+        r9 = MOD.diagnose_serial_file(r9_path)
+        self.assertEqual(r9['matched_fault_ids'], ['F08_EARLY_PANIC'])
+        tc = r9['details']['trustcache']
+        self.assertEqual(tc['runtime_init_result'], 'img4_interface_missing')
+        self.assertIsNone(tc['amfi_interface_version'])
+        self.assertEqual(tc['static_cache_status'], 'not_observed')
+        cp = r9['details']['post_trustcache_checkpoints']
+        self.assertEqual(cp['highest_state'], 'trust_cache_init_entered')
+        self.assertTrue(cp['steps']['trust_cache_init']['entered'])
+        self.assertFalse(cp['steps']['trust_cache_init']['passed'])
+        for step in ('OSKextRemoveKextBootstrap', 'machine_lockdown', 'PE_lockdown_iokit'):
+            self.assertFalse(cp['steps'][step]['entered'])
+            self.assertFalse(cp['steps'][step]['passed'])
+        it = r9['details']['interrupt_and_timer']
+        self.assertTrue(it['pe_arm_missing_interrupt_controller_lines'])
+        self.assertTrue(it['pe_arm_missing_cpu_debug_lines'])
+        self.assertFalse(it['pe_arm_missing_timer_lines'])
+        self.assertTrue(it['clock_init_seen'])
+        self.assertTrue(it['fipspost_tick_samples'])
+        self.assertFalse(it['first_timer_irq_observed'])
+        self.assertFalse(it['recurring_timer_irq_observed'])
+
 
 if __name__ == '__main__':
     unittest.main()

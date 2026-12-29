@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+- 完成第 10 轮 `21H461` 预链接收尾与 `r10` 候选载荷主机验收：修正离线预检/分析工具对原版 `LC_SOURCE_VERSION`（`10063.142.1.703.8`）与内嵌 `MH_KEXT_BUNDLE` 段映射的处理及 `test_r10_prelink.py` 断言；基于获准分段读取的原版 `kernelcache.decompressed`（`f18b4df8…969de7`）复核 `51,007,488` B 候选内核（`01e51df2…36ab`）、`69,294` 条绑定、4 条注册/加密绑定与 `SoftwareAES` 22/22 滑移归属，通过上游 DarwinBoot C 测试与 15/15 实机 `MEMMAP` 回放（候选 `[0x4027c000, 0xc027c000)`）。见 [docs/36](docs/36-r10-offline-prelink.md)。
+- 补齐单核诊断分层、TrustCache 附件与 `/chosen/memory-map/TrustCache` 16 B 全零占位一致性校验，核对 `ArmCpu.cpp` 虚拟定时器 PPI 27 与 `pe_identify_machine.c` 提前返回逻辑，并顺延为 [docs/37](docs/37-single-core-diagnostics-and-timer-observation.md)。
 - 第二次 LubanCat-4 V1 实机验证（`r9` 封装版 `source` 内核 + `kt_fixed_zones=120`，日志 `421,360` B）：成功跨过 `kalloc.c:1779`，依次走通阶段 `4`–`16`（含 `PE_init_iokit`/`IONVRAM`），**全部 19 项 `FIPSPOST_KEXT` v14.0 自检在 RK3588S 实机 `PASSED`（217 ms）**，最终精确停于 `r9` 静态审计预测的 `panic: image4 interface not available @kern_trustcache.c:472` 并打印完整 Paniclog v14 后自动重启回原 Ubuntu。
 - 首次在 LubanCat-4 V1 实机运行原生 XNU 23.6.0（使用 `r2` 裸 `prelinked` 内核）：`UniXNU` 自动加载 `\EFI\UniXNU\unixnu.toml`、`DarwinBoot` 分配 `[0x41004000, 0xC1004000)` 并交接，内核输出 `kprintf initialized`、`Serial mode specified: 00000003`、`Darwin Kernel Version 23.6.0`，先后完成 `vm_mem_bootstrap`/`pmap_steal`/`kmem`/`zalloc` 后停于 `panic: kalloc.c:1779 Assertion failed: n_zones_sig + n_zones_type + 1 <= 32`，随后 `t=90s` 由 `UniXNUBootWdt` 自动复位回原 Ubuntu。
 - 完成最小单核 XNU 诊断启动载荷准备与离线复核：新增 `build_diag_payload.py`、`verify_darwinboot_payload.py`、`uboot_diag_script.py`、`diagnose_xnu_serial.py` 及对应测试；以 `r2` 裸 `prelinked` 内核产出可替换内核载荷包与离线 64 MiB FAT 镜像（保存在 Git 忽略目录 `output/diag-payload-20261229/`），通过真实 `DarwinBoot` C 测试与 15/15 实机 `MEMMAP` 回放（主机模型候选），见 [docs/29](docs/29-minimal-xnu-diag-payload.md)。

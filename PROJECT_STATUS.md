@@ -1,5 +1,20 @@
 # 项目状态
 
+## 2026-12-29 第 10 轮收尾：真实 21H461 预链接验收、`r10` 候选载荷与 `docs/37` 核对
+
+- 【主机验证】收尾 Codex 中断的第 10 轮复核（未操作开发板、未下载 6.8 GB 整包、未推送 GitHub）：获准分段读取的 `21H461` arm64 `kernelcache.decompressed`（`46,415,872` B，SHA-256 `f18b4df8…969de7`）通过修正后的 `prelink_inputs.py`（`input_ready`）、`audit_r2_prelinked.py`（`10/10`）与 `analyze_prelink.py`（`9/9`，`real_prelink_executed=true`），修复 `tests/test_r10_prelink.py` 3 处旧版本号硬编码；内存重算候选与 `experiments/r10-review/upstream/kernel/kernel.macho` 一致（`51,007,488` B，SHA-256 `01e51df2…36ab`），`69,294` 条指针绑定逐条回读通过，`early_security_init`（`AppleMobileFileIntegrity` `0xfffffff005ab4ae0 -> 0xfffffff004ab4ae0`）、`AppleImage4`/`AMFI`/`corecrypto` 4 条注册/加密绑定全部到位。
+- 【主机验证】确认 `SoftwareAES` 22 项 recorded 绑定为滑移后（`slide=-0x1000000`）地址，22/22 落入候选 `com.apple.iokit.IOCryptoAcceleratorFamily`（21 项 `__TEXT_EXEC`、1 项 `gMetaClass` `__DATA`；`0xfffffff004a80038` 为 ARM64 函数序言）。
+- 【主机验证】生成并复核 `r10` 候选单核诊断载荷（Git 忽略目录 `output/diag-payload-r10-20261229/`，保持 `cpus=1 sheng-smp=0 startup_debug=1 kt_fixed_zones=120`、无 `.trustcache` 附件且无占位、`timeout=-1`、`default="exit"`）：`kernel.macho` VA `0xfffffff00427c000..0xfffffff00829e000`（跨度 `0x4022000`、偏移 `0x27c000`），通过工作站上游 DarwinBoot C `ParseKernel`/`AdtNode`（29 项拒绝用例）/`PlaceImage` 与 15/15 实机 `MEMMAP` 回放（唯一候选 **`[0x4027c000, 0xc027c000)`**，`boot_args_pa=0x442a0000`、`device_tree_pa=0x442a4000`、`top_of_kernel_data_pa=0x442a8000`），Windows 本地复核 `build_diag_payload.py --verify-only` 与 15/15 原始日志回放均通过。
+- 【源码确认】工作站实码核对：`ArmCpu.cpp` 使用虚拟定时器 **PPI 27**（`kSgiPpiEnable = 0xffffU | (1U << 27)`、`cntv_ctl_el0`），`armcpu-diagnostics=1` 仅开 panic 检查；`pe_identify_machine.c:212–215` 在 `gPicBase == 0` 时提前 `return 0`。已将单核诊断文档顺延至 [docs/37](docs/37-single-core-diagnostics-and-timer-observation.md) 消除与 [docs/36](docs/36-r10-offline-prelink.md) 的重号。
+- 【尚未确认】`XnuPrelink` 产物标注 `runtime_qualified=false`、`loadable=false`；尚未上板部署验证。`r9` 封装版（`7be9db50…88f0`）保留作回退。
+
+## 2026-12-29 单核诊断分层、TrustCache 占位一致性与定时器观测方案
+
+- 【主机验证】未连接串口、开发板或工作站，未上传日志，未重复修改 `ee8c094` 的折行与复位逻辑，保持 `cpus=1 sheng-smp=0`。基于本地 `r2`/`r9` `kernel.macho` 精确字符串补齐 [diagnose_xnu_serial.py](scripts/remote/diagnose_xnu_serial.py) 的 `details.trustcache`、`details.post_trustcache_checkpoints` 与 `details.interrupt_and_timer`：区分 Image4/AMFI 接口缺失、`amfi interface is stale: %u`、静态接口不支持、空段缺失、`memory-map` 缺失、加载失败、仅跳过工程模块、已加载模块，并严格区分进入与无间隔 panic 越过 `trust_cache_init`、`OSKextRemoveKextBootstrap`、`machine_lockdown`、`PE_lockdown_iokit`（保留两份实机日志均仅命中 `F08_EARLY_PANIC`）。
+- 【主机验证】更新 [build_diag_payload.py](scripts/remote/build_diag_payload.py) 与 [verify_darwinboot_payload.py](scripts/remote/verify_darwinboot_payload.py)：校验有无 `kernel.macho.trustcache` 时 `/chosen/memory-map/TrustCache` 16 字节全零占位、`1..16 MiB` 边界、`SHA256SUMS` 文件集合及槽位对齐/无重叠；两份本地载荷目录均通过 `--verify-only`（`trustcache=absent files=3`）。
+- 【实机验证 / 主机验证】回读本地 `r9` ADT 与 Mach-O 确认旧 `pe_arm_map_interrupt_controller: failed to find the interrupt-controller.` 属 Apple 节点名提示，而 `ArmCpu` 匹配 `/arm-io/intc`（`interrupt-controller` 为空布尔属性）；`clock_init` 与 `FIPSPOST_KEXT` tick 递增不能证明定时器中断到达（`first_timer_irq_observed=false`），已给出单核一次性探针 `CAT_TIMER_IRQ` 观测方案。详见[docs/37](docs/37-single-core-diagnostics-and-timer-observation.md)。
+- 【主机验证】Windows 本地 10 个测试模块共 75 项（73 通过，2 项因无 `dtc` 跳过，0 失败）。【尚未确认】未重跑工作站 Linux C `DarwinBoot` 测试台，未读取工作站上的 `ArmCpu.cpp` 与 `pe_identify_machine.c`。
+
 ## 2026-12-29 两轮实机复盘与第 10 轮准备
 
 - 【实机验证 / 主机验证】回放下列两份 UART2 日志，r2 止于 `zalloc`，r9 在 19 项 FIPSPOST 通过后止于 `trust_cache_init`。`LC_UUID` 和 r9 panic 日志一致。两轮同时更换内核和参数，尚未单独验证 `kt_fixed_zones=120` 的效果。两次均见 `MACH Reboot` 后重新出现 DDR，复位来源未确认。

@@ -2,7 +2,7 @@
 
 在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。
 
-**【实机验证】单核原生 XNU 23.6.0 已执行，r9 通过 19 项 FIPSPOST 自检，在 `trust_cache_init` 因缺少 Image4 接口而 panic。** 尚未进入 BSD 或用户空间。下一步在主机上[验证 21H461 预链接依赖](docs/35-r10-prelink-plan.md)。板级草稿不可直接烧录。
+**【实机验证】单核原生 XNU 23.6.0 已执行，r9 通过 19 项 FIPSPOST 自检，在 `trust_cache_init` 因缺少 Image4 接口而 panic。** 【主机验证】已完成 `21H461` 真实预链接候选内核（`51,007,488` B，含 AppleImage4/AMFI/corecrypto 注册绑定）与 `DarwinBoot` C 主机验收（见 [docs/36](docs/36-r10-offline-prelink.md)），尚未上板。板级草稿不可直接烧录。
 
 ## 快速入口
 
@@ -49,6 +49,8 @@
 - [33 DW 看门狗交接审计与独立受限喂狗方案的主机模型](docs/33-watchdog-handoff.md)
 - [34 可复现 source 构建与组件版本治理审计](docs/34-reproducible-source-build-and-version-governance.md)
 - [35 两次 XNU 实机复核与第 10 轮预链接分工](docs/35-r10-prelink-plan.md)
+- [36 第 10 轮离线与真实 21H461 预链接验证](docs/36-r10-offline-prelink.md)
+- [37 单核启动诊断分层、TrustCache 附件一致性与首个定时器中断观测方案](docs/37-single-core-diagnostics-and-timer-observation.md)
 
 ## 约束提醒
 

@@ -49,6 +49,8 @@ MAX_SEGMENTS = 64
 MAX_CMDLINE_BYTES = 1000
 EXPECTED_AFFINITY = [0x400, 0x500, 0x600, 0x700, 0x000, 0x100, 0x200, 0x300]
 FORBIDDEN_SIDECARS = ('RAMDisk', 'PackedRAMDisk', 'TrustCache', 'GpuAddon', 'RootPolicies')
+ALWAYS_FORBIDDEN_SIDECARS = ('RAMDisk', 'PackedRAMDisk', 'GpuAddon', 'RootPolicies')
+TRUSTCACHE_LIMIT = 16 * 1024 * 1024
 FORBIDDEN_ADT_CHOSEN = (
     'darwinboot-memory-excluded',
     'darwinboot-memory-floor',
@@ -61,6 +63,7 @@ ARG_TOKEN_RE = re.compile(r'^[A-Za-z0-9_.\-]+(=[A-Za-z0-9_.,/\-:=]+)?$')
 PAYLOAD_REL_TOML = 'EFI/UniXNU/unixnu.toml'
 PAYLOAD_REL_KERNEL = 'EFI/UniXNU/Payloads/kernel.macho'
 PAYLOAD_REL_ADT = 'EFI/UniXNU/Payloads/kernel.macho.adt'
+PAYLOAD_REL_TRUSTCACHE = 'EFI/UniXNU/Payloads/kernel.macho.trustcache'
 
 
 class PayloadError(ValueError):
@@ -392,6 +395,7 @@ def verify_adt_file(
     dram_base: int = DEFAULT_DRAM_BASE,
     dram_size: int = DEFAULT_DRAM_SIZE,
     owned_window: int = DEFAULT_OWNED_WINDOW,
+    expect_trustcache: bool = False,
 ) -> dict:
     """独立回读最终落盘的 kernel.macho.adt 并核实全部关键节点与安全约束（不输出种子）。"""
     checks = load_board_checks()
@@ -435,11 +439,27 @@ def verify_adt_file(
         if prop in chosen:
             raise PayloadError(f'unexpected /chosen/{prop} in minimal diagnostic ADT')
     memmap = nodes['/device-tree/chosen/memory-map']
-    if set(memmap.keys()) != {'name'}:
-        raise PayloadError(f'unexpected /chosen/memory-map properties: {sorted(memmap.keys())}')
-    for prop in FORBIDDEN_SIDECARS:
+    for prop in ALWAYS_FORBIDDEN_SIDECARS:
         if prop in memmap:
             raise PayloadError(f'forbidden placeholder /chosen/memory-map/{prop}')
+    tc_placeholder_present = 'TrustCache' in memmap
+    tc_placeholder_valid = False
+    if expect_trustcache:
+        if not tc_placeholder_present:
+            raise PayloadError('TrustCache sidecar present but /chosen/memory-map/TrustCache placeholder missing')
+        tc_prop = memmap['TrustCache']
+        if len(tc_prop) != 16 or tc_prop != bytes(16):
+            raise PayloadError(
+                f'/chosen/memory-map/TrustCache must be 16-byte zero placeholder (got {len(tc_prop)} B)'
+            )
+        tc_placeholder_valid = True
+        allowed_memmap_keys = {'name', 'TrustCache'}
+    else:
+        if tc_placeholder_present:
+            raise PayloadError('forbidden placeholder /chosen/memory-map/TrustCache without TrustCache sidecar')
+        allowed_memmap_keys = {'name'}
+    if set(memmap.keys()) != allowed_memmap_keys:
+        raise PayloadError(f'unexpected /chosen/memory-map properties: {sorted(memmap.keys())}')
     arm = nodes['/device-tree/arm-io']
     child, base, span = struct.unpack('<QQQ', arm['ranges'])
     gic = nodes['/device-tree/arm-io/intc']
@@ -495,6 +515,8 @@ def verify_adt_file(
         'memory_map_props': sorted(memmap.keys()),
         'chosen_props': sorted(chosen.keys()),
         'forbidden_sidecars_absent': True,
+        'trustcache_placeholder_present': tc_placeholder_present,
+        'trustcache_placeholder_valid': tc_placeholder_valid if expect_trustcache else None,
         'forbidden_window_tables_absent': True,
         'uart_pa': f'{base + u_off:#x}',
         'uart_size': f'{u_sz:#x}',
@@ -567,9 +589,15 @@ def verify_payload_dir(
     owned_window: int = DEFAULT_OWNED_WINDOW,
     require_single_core: bool = True,
 ) -> dict:
-    """对最终生成的 payload 目录进行独立回读核验。"""
+    """对最终生成的 payload 目录进行独立回读核验（校验有无 TrustCache 附件与 ADT 占位一致）。"""
     payload_dir = Path(payload_dir)
+    tc_path = payload_dir / PAYLOAD_REL_TRUSTCACHE
+    if tc_path.is_symlink() or (tc_path.exists() and not tc_path.is_file()):
+        raise PayloadError(f'invalid TrustCache sidecar path (must be regular file): {tc_path}')
+    has_trustcache = tc_path.is_file()
     expected_files = {PAYLOAD_REL_TOML, PAYLOAD_REL_KERNEL, PAYLOAD_REL_ADT}
+    if has_trustcache:
+        expected_files.add(PAYLOAD_REL_TRUSTCACHE)
     actual_files = {
         p.relative_to(payload_dir).as_posix()
         for p in payload_dir.rglob('*')
@@ -579,6 +607,18 @@ def verify_payload_dir(
         raise PayloadError(
             f'unexpected payload file set: actual={sorted(actual_files)} expected={sorted(expected_files)}'
         )
+    tc_info = {'present': False, 'bytes': 0, 'sha256': None}
+    if has_trustcache:
+        tc_size = tc_path.stat().st_size
+        if tc_size <= 0 or tc_size > TRUSTCACHE_LIMIT:
+            raise PayloadError(
+                f'TrustCache sidecar size {tc_size} out of bounds (1..{TRUSTCACHE_LIMIT})'
+            )
+        tc_info = {
+            'present': True,
+            'bytes': tc_size,
+            'sha256': sha256_file(tc_path),
+        }
     toml_info = verify_unixnu_toml(
         payload_dir / PAYLOAD_REL_TOML,
         expected_cmdline=expected_cmdline,
@@ -590,14 +630,19 @@ def verify_payload_dir(
         dram_base=dram_base,
         dram_size=dram_size,
         owned_window=owned_window,
+        expect_trustcache=has_trustcache,
     )
     sums_info = verify_sha256sums(payload_dir)
+    tc_info['adt_placeholder_present'] = adt_info['trustcache_placeholder_present']
+    tc_info['adt_placeholder_valid'] = adt_info['trustcache_placeholder_valid']
+    tc_info['consistent'] = True
     return {
         'payload_dir': str(payload_dir),
         'verified': True,
         'unixnu_toml': toml_info,
         'kernel': kernel_info,
         'adt': adt_info,
+        'trustcache': tc_info,
         'sha256sums': sums_info,
     }
 
@@ -745,12 +790,12 @@ def build_payload(
     report = {
         'schema': 'catintosh-diag-payload-v1',
         'kernel_role': kernel_role,
-        'runtime_ready': False if kernel_role == 'prelinked-host-only' else None,
+        'runtime_ready': False if kernel_role in ('prelinked-host-only', 'prelinked-diag') else None,
         'note': (
             'Bare prelinked kernel used for host format, menu, ADT, and loader validation only; '
             'not claimed to possess full runtime/source crypto dependencies.'
             if kernel_role == 'prelinked-host-only'
-            else 'Diagnostic payload; requires independent DarwinBoot & on-board verification.'
+            else 'Diagnostic payload; requires independent DarwinBoot and on-board verification.'
         ),
         'board_draft_unchanged': True,
         'host_only': True,
@@ -782,7 +827,7 @@ def main():
     parser.add_argument('--title', default='Catintosh LBC4 Diag')
     parser.add_argument('--no-confirm', action='store_true', help='不在 xnu-diag 项启用二次 Enter 确认')
     parser.add_argument('--no-tools', action='store_true', help='省略 Tools 菜单项')
-    parser.add_argument('--kernel-role', choices=['prelinked-host-only', 'source-diag'],
+    parser.add_argument('--kernel-role', choices=['prelinked-host-only', 'source-diag', 'prelinked-diag'],
                         default='prelinked-host-only')
     parser.add_argument('--fat-image', action='store_true', help='额外生成离线 FAT 镜像文件')
     parser.add_argument('--fat-size-mib', type=int, default=64)
@@ -802,7 +847,9 @@ def main():
                 args.json_out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
             print(
                 f"PASS verify payload: kernel={result['kernel']['bytes']} B "
-                f"adt={result['adt']['bytes']} B files={result['sha256sums']['verified_count']}"
+                f"adt={result['adt']['bytes']} B "
+                f"trustcache={'present' if result['trustcache']['present'] else 'absent'} "
+                f"files={result['sha256sums']['verified_count']}"
             )
             return 0
         if not args.kernel or not args.out:

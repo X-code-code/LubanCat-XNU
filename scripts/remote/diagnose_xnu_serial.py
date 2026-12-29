@@ -148,6 +148,60 @@ SERIAL_MODE_RE = re.compile(r'Serial mode specified:\s*([0-9a-fA-F]{8})')
 BOOTSTRAP_RE = re.compile(r'kernel_bootstrap:\s*(.+)$')
 WDT_LAST_KICK_RE = re.compile(r'UniXNUBootWdt:\s+ExitBootServices:.*in about\s+(\d+)\s*s')
 
+POST_TRUSTCACHE_STEPS = (
+    'trust_cache_init',
+    'OSKextRemoveKextBootstrap',
+    'machine_lockdown',
+    'PE_lockdown_iokit',
+)
+POST_LOCKDOWN_ROOT_RE = re.compile(
+    r'^(?:BSD root:|Got boot device\b|Waiting for root device|Still waiting for root device|cannot mount root\b|mountroot\b)',
+    re.I,
+)
+KERNEL_DO_POST_DONE_RE = re.compile(r'\bkernel_do_post - done\b')
+KERNEL_DO_POST_FAIL_RE = re.compile(r'\bkernel_do_post: Tests failed with result = (0x[0-9a-fA-F]+)')
+TRUSTCACHE_PATTERNS = (
+    ('img4_interface_missing', re.compile(r'image4 interface not available\b')),
+    ('amfi_interface_missing', re.compile(r'amfi interface not available\b')),
+    ('amfi_interface_stale', re.compile(r'amfi interface is stale:\s*(\d+)')),
+    ('static_interface_unsupported', re.compile(
+        r'unable to (?:load static trust cache|get static trust cache capabilities|'
+        r'check for loaded trust cache):\s*interface not supported'
+    )),
+    ('static_missing_zero_length', re.compile(r'no external trust caches found \(segment length is zero\)')),
+    ('static_memory_map_missing', re.compile(r'unable to find chosen/memory-map in the device tree:\s*(-?\d+)')),
+    ('static_attempting', re.compile(r'attempting to load (\d+) external trust cache modules?')),
+    ('static_module_loaded', re.compile(r'loaded external trust cache module:\s*(\d+)')),
+    ('static_module_skipped', re.compile(r'skipping engineering trust cache module:\s*(\d+)')),
+    ('static_completed', re.compile(r'completed loading external trust cache modules')),
+    ('static_load_failed', re.compile(
+        r'(?:failed to load static trust cache module:\s*(\d+)'
+        r'|unable to load trust cache module:\s*(\d+)'
+        r'|unable to load trust cache\b'
+        r'|unable to load legacy trust cache\b'
+        r'|legacy trust caches are not supported on this platform'
+        r'|trust cache UUID check failed\b'
+        r'|trust cache segment is zero length but trust caches are available\b'
+        r"|trust cache segment isn't zero but no trust caches available\b"
+        r'|trust cache segment length smaller than required\b'
+        r'|trust cache module (?:start overflows|begins after segment ends)\b'
+        r'|Unexpected /chosen/memory-map/TrustCache property size\b'
+        r'|unexpected size for TrustCache property\b'
+        r'|Unexpected location of TrustCache region\b)'
+    )),
+)
+PE_ARM_MISSING_INTC_RE = re.compile(r'pe_arm_map_interrupt_controller:\s*failed to find the interrupt-controller\.?')
+PE_ARM_MISSING_TIMER_RE = re.compile(r'pe_arm_map_interrupt_controller:\s*failed to find the timer\.?')
+PE_ARM_MISSING_DEBUG_RE = re.compile(r'pe_arm_init_debug:\s*failed to find cpu-debug-interface')
+PE_ARM_FOUND_INTC_RE = re.compile(r'pe_arm_map_interrupt_controller:\s*found interrupt-controller\b')
+FIPSPOST_TICK_RE = re.compile(r'FIPSPOST_KEXT\s+\[(\d+)\]')
+ARMCPU_IRQ_ERROR_RE = re.compile(
+    r'ArmCpu:\s+(?:unexpected architectural IRQ\b|IRQ drain exceeds\b|GICv3 system register interface unavailable\b)'
+)
+TIMER_IRQ_PROBE_RE = re.compile(
+    r'^\s*CAT_TIMER_IRQ\s+cpu=(\d+)\s+intid=(\d+)\s+count=(\d+)(?=\s|$)'
+)
+
 FAULT_TABLE = [
     {
         'id': 'F01_NO_UBOOT_FDT',
@@ -246,6 +300,30 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
     mach_reboot_line = None
     post_handoff_resets = []
     wdt_reset_events = []
+    trustcache_events = []
+    runtime_init_result = 'not_observed'
+    amfi_interface_version = None
+    attempted_module_count = None
+    loaded_modules = []
+    skipped_modules = []
+    failed_modules = []
+    static_missing_zero = False
+    static_memory_map_missing = False
+    static_interface_unsupported = False
+    static_completed = False
+    checkpoint_enter = {step: None for step in POST_TRUSTCACHE_STEPS}
+    kernel_do_post_done_line = None
+    kernel_do_post_failed_line = None
+    post_lockdown_evidence = []
+    pe_arm_missing_intc_lines = []
+    pe_arm_missing_timer_lines = []
+    pe_arm_missing_debug_lines = []
+    pe_arm_found_intc_lines = []
+    clock_init_line = None
+    fipspost_ticks = []
+    armcpu_irq_errors = []
+    timer_irq_probes = []
+    panic_lines = []
 
     for lineno, line in enumerate(lines, 1):
         if not line:
@@ -300,12 +378,80 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
             serial_modes.append({'line': lineno, 'mode': m_ser.group(1).upper()})
         m_bs = BOOTSTRAP_RE.search(line)
         if m_bs:
-            bootstrap_steps.append({'line': lineno, 'step': m_bs.group(1).strip()})
+            step = m_bs.group(1).strip()
+            bootstrap_steps.append({'line': lineno, 'step': step})
+            if step in checkpoint_enter and checkpoint_enter[step] is None:
+                checkpoint_enter[step] = lineno
+            if step == 'clock_init' and clock_init_line is None:
+                clock_init_line = lineno
+        if KERNEL_DO_POST_DONE_RE.search(line) and kernel_do_post_done_line is None:
+            kernel_do_post_done_line = lineno
+        if KERNEL_DO_POST_FAIL_RE.search(line) and kernel_do_post_failed_line is None:
+            kernel_do_post_failed_line = lineno
+        if POST_LOCKDOWN_ROOT_RE.search(line):
+            post_lockdown_evidence.append({'line': lineno, 'kind': 'root_mount', 'text': line[:220]})
         m_cpu = CPU_ONLINE_RE.search(line)
         if m_cpu:
             online_cpus.append({'line': lineno, 'cpu': int(m_cpu.group(1))})
         if USERSPACE_RE.search(line):
             userspace_hits.append({'line': lineno, 'text': line[:220]})
+            post_lockdown_evidence.append({'line': lineno, 'kind': 'userspace', 'text': line[:220]})
+
+        for kind, rx in TRUSTCACHE_PATTERNS:
+            m_tc = rx.search(line)
+            if not m_tc:
+                continue
+            trustcache_events.append({'line': lineno, 'kind': kind, 'text': line[:220]})
+            if kind in ('img4_interface_missing', 'amfi_interface_missing'):
+                if runtime_init_result == 'not_observed':
+                    runtime_init_result = kind
+            elif kind == 'amfi_interface_stale':
+                if runtime_init_result == 'not_observed':
+                    runtime_init_result = kind
+                amfi_interface_version = int(m_tc.group(1))
+            elif kind == 'static_interface_unsupported':
+                static_interface_unsupported = True
+            elif kind == 'static_missing_zero_length':
+                static_missing_zero = True
+            elif kind == 'static_memory_map_missing':
+                static_memory_map_missing = True
+            elif kind == 'static_attempting':
+                attempted_module_count = int(m_tc.group(1))
+            elif kind == 'static_module_loaded':
+                loaded_modules.append(int(m_tc.group(1)))
+            elif kind == 'static_module_skipped':
+                skipped_modules.append(int(m_tc.group(1)))
+            elif kind == 'static_completed':
+                static_completed = True
+            elif kind == 'static_load_failed':
+                failed_modules.append({'line': lineno, 'text': line[:220]})
+            break
+
+        if PE_ARM_MISSING_INTC_RE.search(line):
+            pe_arm_missing_intc_lines.append(lineno)
+        if PE_ARM_MISSING_TIMER_RE.search(line):
+            pe_arm_missing_timer_lines.append(lineno)
+        if PE_ARM_MISSING_DEBUG_RE.search(line):
+            pe_arm_missing_debug_lines.append(lineno)
+        if PE_ARM_FOUND_INTC_RE.search(line):
+            pe_arm_found_intc_lines.append(lineno)
+        m_tick = FIPSPOST_TICK_RE.search(line)
+        if m_tick:
+            fipspost_ticks.append(int(m_tick.group(1)))
+        if ARMCPU_IRQ_ERROR_RE.search(line):
+            armcpu_irq_errors.append({'line': lineno, 'text': line[:220]})
+        m_irq = TIMER_IRQ_PROBE_RE.search(line)
+        if m_irq:
+            timer_irq_probes.append({
+                'line': lineno,
+                'cpu': int(m_irq.group(1)),
+                'intid': int(m_irq.group(2)),
+                'count': int(m_irq.group(3)),
+                'text': line[:220],
+            })
+
+        if stages['panic_or_exception'] and stages['panic_or_exception'][-1]['line'] == lineno:
+            panic_lines.append(lineno)
 
         if any(tok in line for tok in ('ESR', 'FAR', 'ELR', 'panic', 'Panic', 'Synchronous Exception', 'Data Abort', 'Instruction Abort')):
             rec = {'line': lineno, 'text': line[:220]}
@@ -368,6 +514,111 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
     if any('Waiting for root' in h['text'] or 'cannot mount root' in h['text'].lower() for h in stages['root_mount']):
         matched_faults.append('F10_NO_ROOT_DEVICE')
 
+    def has_intervening_panic(start_line: int, end_line: int) -> bool:
+        return any(start_line < pl < end_line for pl in panic_lines)
+
+    checkpoints = {}
+    highest_post_tc = 'not_reached'
+    for idx, step in enumerate(POST_TRUSTCACHE_STEPS):
+        enter_line = checkpoint_enter[step]
+        entered = enter_line is not None
+        pass_evidence = None
+        if entered:
+            candidates = []
+            for later_step in POST_TRUSTCACHE_STEPS[idx + 1:]:
+                later_line = checkpoint_enter[later_step]
+                if later_line is not None and later_line > enter_line:
+                    candidates.append({'line': later_line, 'kind': 'next_bootstrap_step', 'text': f'kernel_bootstrap: {later_step}'})
+            if step == 'PE_lockdown_iokit':
+                for ev in post_lockdown_evidence:
+                    if ev['line'] > enter_line:
+                        candidates.append(ev)
+            candidates.sort(key=lambda item: item['line'])
+            for cand in candidates:
+                if not has_intervening_panic(enter_line, cand['line']):
+                    pass_evidence = cand
+                    break
+        passed = pass_evidence is not None
+        checkpoints[step] = {
+            'entered': entered,
+            'enter_line': enter_line,
+            'passed': passed,
+            'pass_evidence': pass_evidence,
+        }
+        if entered:
+            highest_post_tc = f'{step}_entered'
+        if passed:
+            highest_post_tc = f'{step}_passed'
+
+    if runtime_init_result == 'not_observed' and (
+        checkpoints['trust_cache_init']['passed']
+        or static_missing_zero
+        or static_memory_map_missing
+        or static_interface_unsupported
+        or failed_modules
+        or loaded_modules
+        or skipped_modules
+        or static_completed
+        or attempted_module_count is not None
+    ):
+        runtime_init_result = 'passed_or_skipped_to_next_step'
+
+    if failed_modules:
+        static_cache_status = 'load_failed'
+    elif static_interface_unsupported:
+        static_cache_status = 'interface_unsupported'
+    elif static_memory_map_missing:
+        static_cache_status = 'memory_map_missing'
+    elif static_missing_zero:
+        static_cache_status = 'missing_zero_length'
+    elif loaded_modules:
+        static_cache_status = 'loaded'
+    elif skipped_modules:
+        static_cache_status = 'skipped_only'
+    elif static_completed:
+        static_cache_status = 'completed_without_loaded_module'
+    elif checkpoints['trust_cache_init']['passed']:
+        static_cache_status = 'indeterminate_passed_trust_cache_init'
+    else:
+        static_cache_status = 'not_observed'
+
+    trustcache_diag = {
+        'runtime_init_result': runtime_init_result,
+        'amfi_interface_version': amfi_interface_version,
+        'static_cache_status': static_cache_status,
+        'attempted_module_count': attempted_module_count,
+        'loaded_modules': loaded_modules,
+        'skipped_modules': skipped_modules,
+        'failed_modules': failed_modules,
+        'events': trustcache_events,
+    }
+    post_trustcache_diag = {
+        'steps': checkpoints,
+        'highest_state': highest_post_tc,
+        'kernel_do_post_done_line': kernel_do_post_done_line,
+        'kernel_do_post_failed_line': kernel_do_post_failed_line,
+        'note': 'kernel_bootstrap: <step> 仅证明进入该步骤；passed=True 需要无间隔 panic 的后续阶段证据。',
+    }
+    # ArmCpu::interrupt 的虚拟定时器分支只接收 PPI 27。重复打印同一次不能证明重装。
+    timer_counts = [h['count'] for h in timer_irq_probes if h['intid'] == 27]
+    first_timer_irq_observed = any(n >= 1 for n in timer_counts)
+    recurring_timer_irq_observed = any(n >= 2 for n in timer_counts)
+    interrupt_and_timer_diag = {
+        'pe_arm_found_interrupt_controller_lines': pe_arm_found_intc_lines,
+        'pe_arm_missing_interrupt_controller_lines': pe_arm_missing_intc_lines,
+        'pe_arm_missing_timer_lines': pe_arm_missing_timer_lines,
+        'pe_arm_missing_cpu_debug_lines': pe_arm_missing_debug_lines,
+        'clock_init_seen': clock_init_line is not None,
+        'clock_init_line': clock_init_line,
+        'clock_init_proves_timer_irq': False,
+        'fipspost_tick_samples': fipspost_ticks,
+        'counter_advance_proves_timer_irq': False,
+        'armcpu_irq_errors': armcpu_irq_errors,
+        'timer_irq_probe_hits': timer_irq_probes,
+        'first_timer_irq_observed': first_timer_irq_observed,
+        'recurring_timer_irq_observed': recurring_timer_irq_observed,
+    }
+
     stage_summary = {name: {'seen': bool(hits), 'count': len(hits), 'first_line': hits[0]['line'] if hits else None}
                      for name, hits in stages.items()}
 
@@ -383,6 +634,9 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
             'bootstrap_steps': bootstrap_steps,
             'online_cpus': online_cpus,
             'exceptions': exceptions,
+            'trustcache': trustcache_diag,
+            'post_trustcache_checkpoints': post_trustcache_diag,
+            'interrupt_and_timer': interrupt_and_timer_diag,
             'wdt_window_seconds': wdt_window_s,
             'wdt_reset_events': wdt_reset_events,
             'post_handoff_resets': post_handoff_resets,

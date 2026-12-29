@@ -206,6 +206,101 @@ class DiagPayloadTests(unittest.TestCase):
             with self.assertRaises(MOD.PayloadError):
                 MOD.verify_payload_dir(pdir)
 
+    def test_trustcache_sidecar_and_placeholder_consistency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp) / 'payload-esp'
+            (pdir / 'EFI/UniXNU/Payloads').mkdir(parents=True)
+            (pdir / MOD.PAYLOAD_REL_KERNEL).write_bytes(make_synthetic_kernel())
+            (pdir / MOD.PAYLOAD_REL_TOML).write_text(
+                MOD.render_unixnu_toml(MOD.DEFAULT_CMDLINE), encoding='utf-8', newline='\n'
+            )
+            tc_path = pdir / MOD.PAYLOAD_REL_TRUSTCACHE
+
+            # 1. Absent sidecar + absent placeholder -> valid.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(make_synthetic_adt())
+            MOD.write_sha256sums(pdir)
+            ok_absent = MOD.verify_payload_dir(pdir, expected_cmdline=MOD.DEFAULT_CMDLINE)
+            self.assertFalse(ok_absent['trustcache']['present'])
+            self.assertFalse(ok_absent['trustcache']['adt_placeholder_present'])
+            self.assertIsNone(ok_absent['trustcache']['adt_placeholder_valid'])
+
+            # 2. Absent sidecar + present placeholder -> rejected.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                make_synthetic_adt(extra_memmap=(('TrustCache', bytes(16)),))
+            )
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            # 3. Present sidecar + absent placeholder -> rejected.
+            tc_path.write_bytes(b'TC-DATA-01234567')
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(make_synthetic_adt())
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            # 4. Present sidecar + wrong placeholder length / non-zero bytes -> rejected.
+            for bad_prop in (bytes(8), bytes(24), b'\x01' + bytes(15)):
+                (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                    make_synthetic_adt(extra_memmap=(('TrustCache', bad_prop),))
+                )
+                MOD.write_sha256sums(pdir)
+                with self.subTest(bad_len=len(bad_prop), bad_first=bad_prop[0]), \
+                        self.assertRaises(MOD.PayloadError):
+                    MOD.verify_payload_dir(pdir)
+
+            # 5. Valid 16-byte zero placeholder + empty or oversized sidecar -> rejected.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                make_synthetic_adt(extra_memmap=(('TrustCache', bytes(16)),))
+            )
+            for bad_size in (0, MOD.TRUSTCACHE_LIMIT + 1):
+                tc_path.write_bytes(bytes(bad_size))
+                MOD.write_sha256sums(pdir)
+                with self.subTest(bad_tc_size=bad_size), self.assertRaises(MOD.PayloadError):
+                    MOD.verify_payload_dir(pdir)
+
+            # 6. Present valid sidecar + 16-byte zero placeholder + complete SHA256SUMS -> valid.
+            tc_path.write_bytes(b'TC-SYNTHETIC-PAYLOAD')
+            MOD.write_sha256sums(pdir)
+            ok_present = MOD.verify_payload_dir(pdir, expected_cmdline=MOD.DEFAULT_CMDLINE)
+            self.assertTrue(ok_present['trustcache']['present'])
+            self.assertTrue(ok_present['trustcache']['adt_placeholder_present'])
+            self.assertTrue(ok_present['trustcache']['adt_placeholder_valid'])
+            self.assertTrue(ok_present['trustcache']['consistent'])
+            self.assertEqual(ok_present['trustcache']['bytes'], 20)
+            self.assertEqual(ok_present['sha256sums']['verified_count'], 4)
+
+            # 7. Missing TrustCache entry from SHA256SUMS -> rejected.
+            sums = pdir / 'SHA256SUMS'
+            kept = [ln for ln in sums.read_text(encoding='utf-8').splitlines() if 'trustcache' not in ln]
+            sums.write_text('\n'.join(kept) + '\n', encoding='utf-8')
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+    def test_darwinboot_trustcache_slot_validation(self):
+        vspec = importlib.util.spec_from_file_location(
+            'verify_darwinboot_payload', ROOT / 'scripts/remote/verify_darwinboot_payload.py'
+        )
+        vmod = importlib.util.module_from_spec(vspec)
+        vspec.loader.exec_module(vmod)
+        # Unused slot (size == 0).
+        r0 = vmod.validate_trustcache_layout(0x41004000, 0x4227C000, 12844, 0x42280000, 0, 0x127C000)
+        self.assertFalse(r0['present'])
+        # Valid non-empty slot after aligned tree end and inside pa + used.
+        r1 = vmod.validate_trustcache_layout(0x41004000, 0x4227C000, 12844, 0x42280000, 0x2000, 0x1280000)
+        self.assertTrue(r1['present'])
+        self.assertEqual(r1['trustcache_pa'], '0x42280000')
+        # Negatives: zero PA, misaligned, overlap with tree, overflow past used.
+        for tc_pa, tc_size, used in (
+            (0, 0x1000, 0x1280000),
+            (0x42281000, 0x1000, 0x1280000),
+            (0x4227C000, 0x1000, 0x1280000),
+            (0x42280000, 0x8000, 0x1280000),
+        ):
+            with self.subTest(tc_pa=hex(tc_pa), tc_size=tc_size, used=hex(used)), \
+                    self.assertRaises(ValueError):
+                vmod.validate_trustcache_layout(0x41004000, 0x4227C000, 12844, tc_pa, tc_size, used)
+
 
 if __name__ == '__main__':
     unittest.main()
