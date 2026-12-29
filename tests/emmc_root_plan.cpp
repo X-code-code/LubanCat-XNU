@@ -7,7 +7,7 @@
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
   std::ifstream file(argv[1], std::ios::binary | std::ios::ate);
-  const auto size = file.tellg();
+  const std::streamoff size = file.tellg();
   uint8_t page[emmc::kRootManifestBytes];
   if (size < 0 || !file.seekg(0).read(reinterpret_cast<char *>(page), sizeof(page))) return 2;
   emmc::RootManifest manifest{};
