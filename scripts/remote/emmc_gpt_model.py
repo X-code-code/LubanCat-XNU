@@ -97,8 +97,10 @@ def parse_mbr(sector):
         entries.append({'slot': index, 'status': status, 'type': ptype,
                         'first_lba': first_lba, 'sectors': sectors})
     protective = [e for e in entries if e['type'] == PROTECTIVE_TYPE]
-    if len(protective) != 1:
-        raise StorageError(f'expected one protective MBR entry (0xee), got {len(protective)}')
+    if len(protective) != 1 or len(entries) != 1:
+        raise StorageError('expected a protective MBR without hybrid partitions')
+    if protective[0]['first_lba'] != 1 or protective[0]['status'] not in (0, 0x80):
+        raise StorageError('invalid protective MBR start or status')
     return entries, protective[0]
 
 
@@ -114,6 +116,8 @@ def parse_gpt_header(data, expected_lba=None, name='primary'):
         raise StorageError(f'{name}: unexpected GPT revision {revision:#x}')
     if header_size < GPT_HEADER_SIZE or header_size > SECTOR:
         raise StorageError(f'{name}: invalid GPT header size {header_size}')
+    if le32(data, 20) != 0:
+        raise StorageError(f'{name}: reserved header field is nonzero')
     copy = bytearray(data[:header_size])
     copy[16:20] = b'\0\0\0\0'
     if crc32(copy) != header_crc:
@@ -176,12 +180,12 @@ def parse_gpt_entries(data, header, name='entries'):
 
 
 def parse_gpt_stream(image):
-    if image.size < 34 * SECTOR:
-        raise StorageError('image smaller than minimum GPT layout (34 sectors)')
+    if image.size < 34 * SECTOR or image.size % SECTOR:
+        raise StorageError('invalid whole-disk image size')
     total_lbas = image.size // SECTOR
     mbr_entries, protective = parse_mbr(image.read_at(0, SECTOR))
-    if protective['sectors'] == 0:
-        raise StorageError('protective MBR has zero sectors')
+    if protective['sectors'] != min(total_lbas - 1, 0xFFFFFFFF):
+        raise StorageError('protective MBR does not cover the disk')
     primary = parse_gpt_header(image.read_at(SECTOR, SECTOR), expected_lba=1, name='primary GPT')
     if primary['backup_lba'] >= total_lbas:
         raise StorageError(f'backup LBA {primary["backup_lba"]} outside disk of {total_lbas} LBAs')
@@ -190,22 +194,24 @@ def parse_gpt_stream(image):
         raise StorageError(f'backup LBA {primary["backup_lba"]} != last disk LBA {total_lbas - 1}')
     entries_bytes = primary['entry_count'] * primary['entry_size']
     blocks = (entries_bytes + SECTOR - 1) // SECTOR
-    primary_entries = parse_gpt_entries(image.read_at(primary['entries_lba'] * SECTOR, blocks * SECTOR),
-                                        primary, 'primary entries')
+    if primary['entries_lba'] < 2 or primary['entries_lba'] + blocks > primary['first_usable_lba']:
+        raise StorageError('primary GPT array overlaps header or usable space')
+    primary_raw = image.read_at(primary['entries_lba'] * SECTOR, entries_bytes)
+    primary_entries = parse_gpt_entries(primary_raw, primary, 'primary entries')
     backup = parse_gpt_header(image.read_at(primary['backup_lba'] * SECTOR, SECTOR),
                               expected_lba=primary['backup_lba'], name='backup GPT')
     if backup['backup_lba'] != primary['current_lba']:
         raise StorageError('backup GPT does not point back to primary LBA 1')
-    for key in ('first_usable_lba', 'last_usable_lba', 'disk_guid',
+    for key in ('header_size', 'first_usable_lba', 'last_usable_lba', 'disk_guid',
                 'entry_count', 'entry_size', 'entries_crc32'):
         if backup[key] != primary[key]:
             raise StorageError(f'backup GPT field {key} differs from primary')
-    if backup['entries_lba'] < backup['first_usable_lba'] - 1:
-        raise StorageError('backup GPT entries location overlaps primary metadata')
-    backup_blocks = (backup['entry_count'] * backup['entry_size'] + SECTOR - 1) // SECTOR
-    backup_entries = parse_gpt_entries(
-        image.read_at(backup['entries_lba'] * SECTOR, backup_blocks * SECTOR), backup, 'backup entries')
-    if backup_entries != primary_entries:
+    if (backup['entries_lba'] <= backup['last_usable_lba']
+            or backup['entries_lba'] + blocks > backup['current_lba']):
+        raise StorageError('backup GPT array overlaps usable space or header')
+    backup_raw = image.read_at(backup['entries_lba'] * SECTOR, entries_bytes)
+    parse_gpt_entries(backup_raw, backup, 'backup entries')
+    if backup_raw != primary_raw:
         raise StorageError('backup GPT entries differ from primary entries')
     gaps = []
     cursor = primary['first_usable_lba']
@@ -228,15 +234,15 @@ def parse_gpt_stream(image):
 
 
 def parse_gpt_bytes(blob):
-    import tempfile
-    with tempfile.NamedTemporaryFile(suffix='.img') as stream:
-        stream.write(blob)
-        stream.flush()
-        image = ReadOnlyImage(stream.name)
-        try:
-            return parse_gpt_stream(image)
-        finally:
-            image.close()
+    class MemoryImage:
+        size = len(blob)
+
+        def read_at(self, offset, length):
+            if offset < 0 or length < 0 or offset + length > self.size:
+                raise StorageError('read outside in-memory image')
+            return blob[offset:offset + length]
+
+    return parse_gpt_stream(MemoryImage())
 
 
 def parse_gpt_file(path):

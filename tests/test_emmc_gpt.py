@@ -147,6 +147,30 @@ class GptModel(unittest.TestCase):
             with self.subTest(case=index), self.assertRaises(MOD.StorageError):
                 MOD.parse_gpt_bytes(bad)
 
+    def test_protective_mbr_and_alignment(self):
+        blob, _ = make_gpt_image()
+        with self.assertRaisesRegex(MOD.StorageError, 'image size'):
+            MOD.parse_gpt_bytes(blob + b'!')
+        for offset, value in [(446 + 8, 0), (446 + 12, 198), (462 + 4, 0x83)]:
+            bad = bytearray(blob)
+            bad[offset] = value
+            with self.subTest(offset=offset), self.assertRaisesRegex(MOD.StorageError, 'MBR'):
+                MOD.parse_gpt_bytes(bad)
+
+    def test_metadata_in_usable_space_with_valid_crc(self):
+        for which, start in [('primary', 4), ('backup', 150)]:
+            blob, _ = make_gpt_image(**{'mutate_' + which: {'entries_lba': start}})
+            # Keep both array CRCs valid even though the target overlaps usable LBAs.
+            bad = bytearray(blob)
+            bad[start * SECTOR:(start + 32) * SECTOR] = blob[2 * SECTOR:34 * SECTOR]
+            with self.subTest(which=which), self.assertRaisesRegex(MOD.StorageError, which + ' GPT array'):
+                MOD.parse_gpt_bytes(bad)
+
+    def test_reject_oversized_array_before_read(self):
+        blob, _ = make_gpt_image(mutate_primary={'entry_count': 0xFFFFFFFF})
+        with self.assertRaisesRegex(MOD.StorageError, 'entry count'):
+            MOD.parse_gpt_bytes(blob)
+
     def test_capacity_model(self):
         cap = MOD.capacity_report(62_545_461_248)
         self.assertEqual(cap['total_lbas'], 122_159_104)
@@ -172,7 +196,7 @@ class GptModel(unittest.TestCase):
                     image.write_at(0, b'x')
             finally:
                 image.close()
-        source = (ROOT / 'scripts/remote/emmc_gpt_model.py').read_text()
+        source = (ROOT / 'scripts/remote/emmc_gpt_model.py').read_text(encoding='utf-8')
         self.assertIn("open(self.path, 'rb')", source)
         for forbidden in ("'wb'", "'r+'", "'ab'", 'rkdeveloptool', 'dd if='):
             self.assertNotIn(forbidden, source)
@@ -183,17 +207,18 @@ class GptModel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / 'capacity.json'
             result = subprocess.run(
-                [sys.executable, '-B', str(ROOT / 'scripts/remote/emmc_gpt_model.py'),
+                [sys.executable, '-X', 'utf8', '-B', str(ROOT / 'scripts/remote/emmc_gpt_model.py'),
                  '--capacity-bytes', '62545461248', '--json-out', str(out)],
-                text=True, capture_output=True)
+                encoding='utf-8', capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('write_commands: none', result.stdout)
             report = json.loads(out.read_text())
             self.assertTrue(report['read_only'])
             self.assertEqual(report['write_commands'], [])
             help_result = subprocess.run(
-                [sys.executable, '-B', str(ROOT / 'scripts/remote/emmc_gpt_model.py'), '--help'],
-                text=True, capture_output=True)
+                [sys.executable, '-X', 'utf8', '-B', str(ROOT / 'scripts/remote/emmc_gpt_model.py'), '--help'],
+                encoding='utf-8', capture_output=True)
+            self.assertEqual(help_result.returncode, 0, help_result.stderr)
             self.assertNotIn('--write', help_result.stdout)
         self.assertEqual(board.read_bytes(), before)
         parsed = tomllib.loads(before.decode())
