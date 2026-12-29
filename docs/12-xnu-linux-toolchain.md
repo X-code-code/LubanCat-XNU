@@ -50,7 +50,7 @@
 - **仅靠开源组件仍受限的步骤**：
   - 【官方文档记录】`--skip-setup` 与 `seed-data-grow` 依赖 macOS `hdiutil`；
   - `XnuPrelink` 与完整 `iPadOS 17.7.11` 根文件系统需要 IPSW / kernelcache（本阶段禁止下载大型 Apple 固件）；
-  - `macos-27.3-26C5035r` 另需 macOS Xcode SDK、210 GiB Data seed 与 `sudo`。
+  - `macos-27.3-26C5035r` 另需 Mac、Xcode、macOS SDK 与相应权限。Data seed 的 210 GiB 是示例逻辑容量，见 [docs/06](06-macos-feasibility.md)。
 
 ## 5. 可复现检查命令
 

@@ -1,7 +1,15 @@
 # 项目状态
 
+**项目最终目标为 macOS。** 按原始交接说明，iPadOS 17.7.11 是阶段性实验，用来验证 XNU、驱动和 `arm64` 用户态。【实机验证】Run #12 已运行八核 XNU 和 iPadOS 恢复环境。【源码确认】[docs/17](docs/17-arm64e-hardware-feasibility.md) 所评估的 macOS 目标依赖 `arm64e` 指针认证，本板缺少对应硬件支持。尚未跑通 macOS，后续需单独评估目标版本与二进制兼容性。
+
+## 2026-12-29 macOS 无板联测
+
+- 【主机验证】隔离工作站在 `07a73eb` 通过 `check-macos-storage.py` 四组合成用例及 `make -j6 check`（Python 128 通过、2 跳过），本机串口诊断 15/15。真实打包器与 eMMC 驱动解析器支持 `SystemOS → App → OS` 发布顺序，尚未验证 macOS 实际启动。
+- 【源码确认】210 GiB 是参考逻辑容量。上游工具生成至少 3 GiB 的逻辑 Data 卷，当前驱动只接收至多 2 GiB 的普通 `RAMDisk`，无法直接消费 `PackedRAMDisk`。详见 [docs/06](docs/06-macos-feasibility.md)。CPU 的原生 PAC 要求仍是独立阻碍。
+
 ## 2026-12-29 r14 备份中断，待板子复位
 
+- 【实机验证】22:24 SSH 仍超时。此前采集的本板运行设备树中，`soc-crit` 为 115 °C，`tsadc@fec00000` 已启用且 `rockchip,hw-tshut-temp` 为 120 °C。【尚未确认】当前温度、风扇状态和内核 panic 后硬件过温保护是否实际生效，配置阈值不能视作安全工作温度。
 - 【当前受阻】Ubuntu 无线失联后，串口读取无线统计触发 `aic8800_fdrv` 内核 panic。SSH、USB 网卡与串口尚未恢复。需按 RESET 或重新上电，默认进 Ubuntu。未刷盘、未改分区或默认启动。最近一次 XNU 实机基线仍为 Run #12。
 - 【主机验证】D 盘已有 2,251 / 14,912 块（9,441,378,304 B，15.1%），两个硬件启动区及 FAT 启动分区已核对。**缺大部分根分区与尾 GPT，禁止整盘恢复**。重启后从 0 重读，仅复用本轮读数匹配的缓存块。详见 [docs/45](docs/45-r14-emmc-backup-and-root-review.md)。
 - 【主机验证】`be2721d` 的工作站 `make -j6 check` 通过。完整 21H461 OS 与 SystemOS 双窗口镜像（8,948 MiB）已通过真实驱动解析器和摘要检查。未上板，尚未验证独立救援路径、离线缩容或完整系统启动。

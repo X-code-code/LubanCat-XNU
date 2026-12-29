@@ -39,9 +39,9 @@
 
 ### 2.3 现代 `macOS`（Apple Silicon `arm64e`，含 `macos-27.3-26C5035r`）—— **原生硬件不可行**
 
-1. **ABI 硬门槛**：Apple Silicon 版 macOS 自 macOS 11（Big Sur）起的所有系统级内核集合（kernel collection）、原版驱动（kext）与系统框架均以 `arm64e` 发布，强依赖 `FEAT_PAuth`（硬件 PAC）。RK3588S 的 Cortex-A76 / Cortex-A55 无 `FEAT_PAuth`，无法原生执行。
-2. **构建与存储门槛**：【源码确认】`UniXNU` 的 `macos-27.3-26C5035r` 路线另需搭载 Xcode 26.6 与 macOS SDK 的 Mac 主机、`sudo` 权限以及 210 GiB Data 卷 seed，既超出当前无 `sudo` Ubuntu 工作站（100 GB 预算）条件，也超出板载 64 GB（实测用户区 `58.25 GiB`）eMMC 容量。
-3. **结论**：在 LubanCat-4 V1 上应**正式排除“原生运行现代 `arm64e` macOS”作为工程目标**，集中精力攻克原生 XNU + `iPadOS 17.7.11`（`arm64`）启动链与驱动栈。
+1. 【源码确认】已审查的 `macos-27.3-26C5035r` 配置要求 `arm64e`，本板两个 CPU 集群均缺少它要求的 `FEAT_PAuth`。此结论只覆盖所审查的原生路线，未逐版核对其他 macOS 系统组件。
+2. 【源码确认】上游 macOS 构建流程依赖 Mac、Xcode、macOS SDK 和相应权限。210 GiB 是参考逻辑容量，实际还受到 Data 传递格式、内存和持久化容器限制，见 [docs/06](06-macos-feasibility.md)。
+3. macOS 是最终目标。`iPadOS 17.7.11` 用于验证共同的启动链、存储和驱动。任何新 macOS 候选方案都要先单独检查其 CPU 要求和实际二进制。
 
 ---
 
