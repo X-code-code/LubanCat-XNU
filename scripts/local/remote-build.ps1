@@ -17,7 +17,7 @@ export PATH="$base/toolchain/local/usr/lib/llvm-18/bin:$base/toolchain/local/usr
 export LD_LIBRARY_PATH="$base/toolchain/local/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 make -j6 check 2>&1 | tee "$OUT/check.log"
 cd "$OUT"
-sha256sum check.log CatintoshProbe.efi console.dtb profile.json > check.sha256
+sha256sum check.log CatintoshProbe.efi console.dtb profile.json lubancat4-profile.json > check.sha256
 echo "run <run>"
 '@
 $script = $command.Replace('<rev>',$rev).Replace('<run>',$run).Replace("`r",'')

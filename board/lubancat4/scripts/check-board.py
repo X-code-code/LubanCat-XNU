@@ -4,13 +4,62 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import tomllib
 
 BOARD_DIR = Path(__file__).resolve().parents[1]
-ROOT = BOARD_DIR.parents[1]
+
+
+def check_console_args(args):
+    # DEVELOPMENT 的 kprintf 与普通串口控制台分别受 DB_KPRT 和 SERIALMODE_OUTPUT 控制。
+    for name, bit in (("debug", 0x8), ("serial", 0x1)):
+        values = [arg.split("=", 1)[1] for arg in args if arg.startswith(name + "=")]
+        if len(values) != 1 or (int(values[0], 0) & bit) == 0:
+            raise ValueError(f"expected one {name}= value with bit {bit:#x} set")
+    if args.count("-enable_kprintf_spam") != 1:
+        raise ValueError("DEVELOPMENT needs -enable_kprintf_spam for early kprintf")
+
+
+def check_uart_adt(blob):
+    """独立回读 UniXNU 刚生成的 ADT，按 XNU 看到的字节序和默认值复算 UART2。"""
+    nodes = {}
+
+    def read_node(pos, parent):
+        count, children = struct.unpack_from("<II", blob, pos)
+        pos += 8
+        props = {}
+        for _ in range(count):
+            raw, size = struct.unpack_from("<32sI", blob, pos)
+            pos += 36
+            key = raw.rstrip(b"\0").decode()
+            if key in props or pos + size > len(blob):
+                raise ValueError(f"invalid ADT property {key}")
+            props[key] = blob[pos:pos + size]
+            pos += (size + 3) & ~3
+        path = parent + "/" + props["name"].rstrip(b"\0").decode()
+        if path in nodes:
+            raise ValueError(f"duplicate ADT node {path}")
+        nodes[path] = props
+        for _ in range(children):
+            pos = read_node(pos, path)
+        return pos
+
+    if read_node(0, "") != len(blob):
+        raise ValueError("inconsistent ADT length")
+    arm = "/device-tree/arm-io"
+    child, base, span = struct.unpack("<QQQ", nodes[arm]["ranges"])
+    uart = nodes[arm + "/uart16550"]
+    offset, size = struct.unpack("<QQ", uart["reg"])
+    if child or not base or offset + size > span or (base + offset, size) != (0xFEB50000, 0x100):
+        raise ValueError("UART2 address or arm-io window mismatch")
+    # 补丁 59 的 pe_serial.c 在 ADT 不带这两个可选字段时使用 2 和 4。
+    for prop, expected in (("reg-shift", 2), ("reg-io-width", 4)):
+        if prop in uart and uart[prop] != struct.pack("<I", expected):
+            raise ValueError(f"unexpected UART2 {prop}")
+    print(f"PASS ADT UART2 {base:#x} + {offset:#x} = {base + offset:#x}, size={size:#x}")
 
 
 def check_toml():
@@ -21,8 +70,9 @@ def check_toml():
     assert board["board"]["name"] == "lubancat4"
     assert board["board"]["soc"] == "RK3588"
     assert board["board"]["os_profile"] == "ipados-17.7.11-21H461"
-    assert "userdata" not in board, "must not invent userdata LBAs before hardware read"
+    assert "userdata" not in board, "must not overlap the installed Ubuntu partitions"
     assert board["payload"]["dram_size"] == "0x0", "must keep dram_size unknown (0x0) until MEMMAP read"
+    check_console_args(board["payload"]["kernel_args"])
     with (BOARD_DIR / "feeds.toml").open("rb") as f:
         feeds = tomllib.load(f)
     assert feeds["source"][0]["name"] == "rk3588"
@@ -33,7 +83,7 @@ def check_toml():
     return board, feeds
 
 
-def check_dts(deps: Path, out: Path):
+def check_dts(deps: Path, out: Path, board: dict):
     dtb = out / "lubancat4.dtb"
     inc = deps / "UniXNU-rk3588-common" / "dts"
     subprocess.run(
@@ -46,6 +96,8 @@ def check_dts(deps: Path, out: Path):
 
     assert fdtget("/soc/serial@feb50000", "status") == "okay"
     assert fdtget("/soc/serial@feb50000", "unixnu,adt-name") == "uart16550"
+    assert fdtget("-t", "u", "/soc/serial@feb50000", "reg-shift") == "2"
+    assert fdtget("-t", "u", "/soc/serial@feb50000", "reg-io-width") == "4"
     assert fdtget("/soc/interrupt-controller@fe600000", "compatible") == "arm,gic-v3"
     assert fdtget("/soc/interrupt-controller@fe600000", "unixnu,adt-name") == "intc"
     assert fdtget("/psci", "compatible") == "arm,psci-1.0"
@@ -61,6 +113,13 @@ def check_dts(deps: Path, out: Path):
     assert cpus[:4] == ["cpu@400", "cpu@500", "cpu@600", "cpu@700"], f"unexpected big core order: {cpus}"
     assert cpus[4:8] == ["cpu@0", "cpu@100", "cpu@200", "cpu@300"], f"unexpected little core order: {cpus}"
     print("PASS board/lubancat4 DTS compile & topology checks (non-bootable draft)")
+    # 直接调用锁定版本的编码器。零长度 DRAM 保持原样，ADT 不落盘，不构造启动载荷。
+    sys.path.insert(0, str(deps / "UniXNU/scripts"))
+    try:
+        from unixnu.devicetree import generate
+        check_uart_adt(generate(dtb, board))
+    finally:
+        sys.path.pop(0)
 
 
 def stage(src: Path, dst: Path):
@@ -96,6 +155,8 @@ def check_unixnu_resolve(deps: Path, out: Path, board: dict, feeds: dict):
     assert state["configured"] is True
     assert state["board"]["arch"] == {"name": "arm64", "page_size": 4096}
     assert state["board"]["os"]["name"] == "ipados-17.7.11-21H461"
+    assert state["board"]["os"]["xnu_revision"] == "d8b80295118ef25ac3a784134bcf95cd8e88109f"
+    assert len(state["patch_order"]) == 71, "review patch manifest on series change"
     summary = {
         "board": state["name"],
         "example": state.get("example"),
@@ -119,7 +180,7 @@ def main():
     deps = Path(cat_root) / "third_party"
     with tempfile.TemporaryDirectory(prefix="lbc4-check-") as tmp:
         out = Path(tmp)
-        check_dts(deps, out)
+        check_dts(deps, out, board)
         check_unixnu_resolve(deps, out, board, feeds)
 
 

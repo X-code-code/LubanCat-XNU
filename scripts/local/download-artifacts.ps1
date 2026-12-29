@@ -7,7 +7,7 @@ Push-Location $ProjectRoot
 try {
     if (Test-Path -LiteralPath $folder) { throw '结果已存在，拒绝覆盖' }
     [void][IO.Directory]::CreateDirectory("$ProjectRoot/$folder")
-    $files = @('check.log','CatintoshProbe.efi','console.dtb','profile.json')
+    $files = @('check.log','CatintoshProbe.efi','console.dtb','profile.json','lubancat4-profile.json')
     foreach ($name in (@('check.sha256') + $files)) {
         Invoke-CatTransport scp @("${Server}:$RemoteRoot/$folder/$name", "$folder/$name")
     }
