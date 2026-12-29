@@ -136,7 +136,7 @@ USERSPACE_RE = re.compile(
     r'(?:Executing\s+/sbin/launchd|com\.apple\.xpc\.launchd|launchd\[\d+\]:|Darwin Bootstrap.*started)',
     re.I,
 )
-REBOOT_START_RE = re.compile(r'(?:^DDR [0-9a-f]+|^U-Boot SPL 2017\.09\b|^NOTICE:\s+BL31:)')
+REBOOT_START_RE = re.compile(r'^\s*(?:DDR [0-9a-fA-F]+|U-Boot SPL 2017\.09\b|NOTICE:\s+BL31:)')
 LINUX_REBOOT_RE = re.compile(r'reboot:\s+Restarting system')
 LINUX_WDT_RE = re.compile(r'watchdog:\s+watchdog0:\s+watchdog did not stop!')
 ESR_RE = re.compile(r'\b(?:ESR_EL1|ESR)\s*[:=]\s*(?:0x)?([0-9a-fA-F]{1,16})', re.I)
@@ -194,9 +194,9 @@ FAULT_TABLE = [
     {
         'id': 'F07_WATCHDOG_RESET',
         'stage': 'watchdog_reset',
-        'match': '交接约 89 s 后出现新 DDR/SPL/BL31',
-        'cause': '当前内核未链接 Rk3588Emmc 的 wdt-kick 喂狗，ExitBootServices 后 DW WDT 0xfeaf0000 超时复位',
-        'action': '确认复位前是否出现过 kprintf/Darwin Version；后续需独立受限时长喂狗方案',
+        'match': '见交接和最后一次喂狗，随后出现新 DDR/SPL/BL31，未见 panic、异常或主动重启提示',
+        'cause': '疑似交接后看门狗超时，日志中的复位窗口并非实测耗时',
+        'action': '核对真实时间间隔及复位原因寄存器，单凭重启横幅无法确认看门狗超时',
     },
     {
         'id': 'F08_EARLY_PANIC',
@@ -243,14 +243,15 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
     handoff_attempted = False
     ebs_failed = bool(base_report['darwinboot']['ebs_fail'])
     boot_refused = bool(base_report['darwinboot']['boot_refused'])
-    saw_linux_reboot = False
+    mach_reboot_line = None
+    post_handoff_resets = []
     wdt_reset_events = []
 
     for lineno, line in enumerate(lines, 1):
         if not line:
             continue
         if LINUX_REBOOT_RE.search(line):
-            saw_linux_reboot = True
+            handoff_line = wdt_last_kick_line = mach_reboot_line = None
         if LINUX_WDT_RE.search(line):
             stages['watchdog_reset'].append({'line': lineno, 'kind': 'linux_wdt_warning', 'text': line[:200]})
         if UNIXNU_XNU_CALL_RE.match(line):
@@ -262,20 +263,29 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
         if HANDOFF_ATTEMPT_RE.match(line):
             handoff_attempted = True
             handoff_line = lineno
+            mach_reboot_line = None
+        if handoff_line and line.strip() == 'MACH Reboot':
+            mach_reboot_line = lineno
 
         m_wdt = WDT_LAST_KICK_RE.search(line)
         if m_wdt:
             wdt_last_kick_line = lineno
             wdt_window_s = int(m_wdt.group(1))
 
-        # Detect potential watchdog reset: fresh SPL/BL31/DDR after handoff without Linux reboot banner.
-        if (handoff_line is not None or wdt_last_kick_line is not None) and lineno > max(handoff_line or 0, wdt_last_kick_line or 0):
-            if REBOOT_START_RE.search(line) and not saw_linux_reboot:
+        # DDR/SPL/BL31 属于同一次复位。单独记录现象，避免将 panic 后的重启归因于看门狗。
+        if handoff_line and REBOOT_START_RE.match(line):
+            panic_hits = stages['panic_or_exception']
+            saw_exception = bool(panic_hits and panic_hits[-1]['line'] > handoff_line)
+            post_handoff_resets.append({
+                'line': lineno, 'text': line[:200], 'handoff_line': handoff_line,
+                'mach_reboot_line': mach_reboot_line, 'saw_exception': saw_exception,
+                'wdt_last_kick_line': wdt_last_kick_line,
+            })
+            if wdt_last_kick_line and not mach_reboot_line and not saw_exception:
                 evt = {'line': lineno, 'kind': 'suspected_post_handoff_wdt_reset', 'text': line[:200]}
                 stages['watchdog_reset'].append(evt)
                 wdt_reset_events.append(evt)
-                handoff_line = None
-                wdt_last_kick_line = None
+            handoff_line = wdt_last_kick_line = mach_reboot_line = None
 
         for stage_name, patterns in STAGE_PATTERNS.items():
             for pat in patterns:
@@ -375,6 +385,7 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
             'exceptions': exceptions,
             'wdt_window_seconds': wdt_window_s,
             'wdt_reset_events': wdt_reset_events,
+            'post_handoff_resets': post_handoff_resets,
             'userspace_hits': userspace_hits,
             'darwinboot': base_report['darwinboot'],
             'memmap_block_count': base_report['memmap']['block_count'],

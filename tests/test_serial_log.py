@@ -74,6 +74,19 @@ class ProbeAudit(unittest.TestCase):
 
 
 class SerialParser(unittest.TestCase):
+    def test_wrapped_uefi_records_keep_line_numbers(self):
+        handoff = ('DARWINBOOT: ARM64 va=0xFFFFFFF007004000 pa=0x41004000 '
+                   'args=0x42278000 entry=0x414285B8 owned=0x80000')
+        args = ('DARWINBOOT: command line: -v serial=3 debug=0x10014e '
+                '-enable_kprintf_spam cpus=1 sheng-smp=0 startup')
+        log = '\r\n'.join([handoff, '000', args, '_debug=1 kt_fixed_zones=120', 'panic(cpu 0)'])
+        report = LOG.parse_serial_text(log)
+        self.assertEqual(report['darwinboot']['handoff']['owned'], 0x80000000)
+        self.assertTrue(report['darwinboot']['command_line'].endswith('startup_debug=1 kt_fixed_zones=120'))
+        self.assertEqual(report['panics'][0]['line'], 5)
+        other = LOG.normalize_lines('\n'.join([handoff, 'bad', args, 'MACH Reboot', 'short', '000']))
+        self.assertEqual(other, [handoff, 'bad', args, 'MACH Reboot', 'short', '000'])
+
     def healthy_log(self):
         probe = ''.join(AUDIT.simulate_output(PROBE, 4)['simulation']['lines'])
         return (

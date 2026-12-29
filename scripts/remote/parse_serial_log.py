@@ -66,6 +66,21 @@ def normalize_lines(text):
                 lines.append(piece.strip())
         else:
             lines.append(raw)
+    # 本板 UEFI 控制台在第 100 列折行。只合并已知字段，留空续行以保留后续事件行号。
+    for i in range(len(lines) - 1):
+        line, tail = lines[i], lines[i + 1]
+        if len(line) != 100:
+            continue
+        handoff = PATTERNS['handoff'].fullmatch(line)
+        if handoff and re.fullmatch(r'[0-9a-fA-F]{1,4}', tail):
+            owned = int(handoff.group(5) + tail, 16)
+            # DarwinBoot WindowSize.h：256 MiB 至 16 GiB，按 2 MiB 对齐。
+            if not (0x10000000 <= owned <= 0x400000000 and owned % 0x200000 == 0):
+                continue
+        elif not (PATTERNS['command_line'].fullmatch(line) and re.fullmatch(
+                r'[A-Za-z0-9_-]*=\S+(?: +(?:[\w.-]+=\S+|-[\w.-]+))*', tail)):
+            continue
+        lines[i], lines[i + 1] = line + tail, ''
     return lines
 
 

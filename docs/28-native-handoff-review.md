@@ -33,7 +33,7 @@
 
 1. 【源码确认】当前构建采用 `prelinked`。`UniXNU/scripts/build-xnu-4k-baseline.sh:180–205,867–868` 对 `prng_random.o` 单独取消源码提供者入口。无 IPSW、无 XnuPrelink 的实验应在独立树使用 `XNU_CRYPTO_BOOTSTRAP=source`、`XNU_SOURCE_CORECRYPTO14=1`、`XNU_NATIVE_AES=0`，同步审查 SoftwareAES 绑定和依赖 NativeAES 的存储选项。保留 `seal-source-crypto-kernel.py` 及完整 POST，在最终产物确认 `source_corecrypto14_bootstrap` 和真实提供者。原始完整链接保留作对照。
 2. 【主机验证 / 当前受阻】`startup.o.json` 有 `XNU_NATIVE_TRUST_CACHE=1`，`startup.o` 引用 `_trust_cache_runtime_init` 和 `_load_static_trust_cache`。`osfmk/kern/startup.c:758–766` 和 `bsd/kern/kern_trustcache.c:452–479` 显示前者要求 Image4 及 AMFI 接口，校验 AMFI 的 TrustCache 版本。带符号内核的 `llvm-objdump-18 --disassemble-symbols=_trust_cache_runtime_init` 确认三个 panic 分支。对 1,010 个 Mach-O 对象及 [8 个链接归档](26-full-kernel-link.md) 用 `llvm-nm-18 -A -u` 检查，未见对 `_img4_interface_register`、`_amfi_interface_register` 的直接外部引用。排除了文本形式的 `genassym.o`。注册函数存在不代表已有调用，间接注册和真实启动次序仍需核实。不能承诺切换 source 即可过此处，也不能据此断言首次停点。保持原有校验，记录可达阶段和首个准确错误。
-3. 【源码确认】`scripts/unixnu/kernel.py:378–396` 在 `skip_prelink` 分支前仍读取 `[kernel.prelink]` 和实际内核路径。本板草稿缺该节。走这条 CLI 路径时只在独立 staging 补齐，避免触发默认的 IPSW 路线。MockFS 归档只能说明符号已链接，RAM 根盘挂载和用户态执行另行验收。
+3. 【源码确认 / 主机验证】`scripts/unixnu/kernel.py:378–406` 在 `skip_prelink` 分支前读取合并配置中的 `[kernel.prelink]` 和实际内核路径。`schema_version=2` 下 `profiles.load` 按 arch、SoC、OS、device 递归合并。本板没有单列该节，实测完整继承 `21H461` 的预链接配置，无须补写。执行预链接时须显式指定已核验的本地 kernelcache，缺输入时停止，避免自动联网。详见[第 10 轮复核](35-r10-prelink-plan.md)。MockFS 归档只能说明符号已链接，RAM 根盘挂载和用户态执行另行验收。
 
 ### 加载器与 ADT 检查表
 

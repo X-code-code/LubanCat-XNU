@@ -1,5 +1,12 @@
 # 项目状态
 
+## 2026-12-29 两轮实机复盘与第 10 轮准备
+
+- 【实机验证 / 主机验证】回放下列两份 UART2 日志，r2 止于 `zalloc`，r9 在 19 项 FIPSPOST 通过后止于 `trust_cache_init`。`LC_UUID` 和 r9 panic 日志一致。两轮同时更换内核和参数，尚未单独验证 `kt_fixed_zones=120` 的效果。两次均见 `MACH Reboot` 后重新出现 DDR，复位来源未确认。
+- 【主机验证】修正 UEFI 第 100 列折行及日志开头 Linux 重启掩盖后续复位的问题。Windows 串口相关 18 项测试通过。两份实机日志均恢复 `owned=0x80000000` 和完整参数，`details.post_handoff_resets` 各记录一次复位，均只命中 F08。
+- 【源码确认 / 主机验证】用 UniXNU `profiles.load` 离线验证本板完整继承 `21H461` 的 31 个预链接根组件和 AMFI 初始化设置。XnuPrelink 检查 r2、r9 的两个预链接 ABI 标记均为版本 1。优先在独立树用 r2 的 `prelinked` 配置做候选，r9 封装版留作对照。
+- 【当前受阻】本地仓库和工作站项目区按文件名未发现匹配的原版 kernelcache，尚未执行真实预链接。详见[第 10 轮分工与验收条件](docs/35-r10-prelink-plan.md)。本轮未接触板子、未下载固件、未推送 GitHub。
+
 ## 2026-12-29 第二次实机验证：`r9` 封装版 `source` 内核通过全部 19 项 FIPSPOST（217 ms），精确停于预期 `image4 interface not available`
 
 - 【实机验证】按用户批准将 `r9` 封装版 `source` 载荷（`artifacts/mach.development.bcm2837.unstripped` `18,468,296` B `7be9db50...88f0` + `kernel.macho.adt` `0ee15bf2...f4fa` + `unixnu.toml` `7189c893...ce96`［含 `kt_fixed_zones=120`］）替换写入 `/boot/firmware/EFI/UniXNU/`；部署后 `3/3` 新文件、原有 **`242/242`** 文件全部一致、`TOTAL=247`。

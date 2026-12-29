@@ -88,7 +88,7 @@
 | F04 | `darwinboot_memalloc` | `NO WINDOW` / `Out of Resources` | 实时 MEMMAP 无 32 MiB 对齐的连续 2 GiB | 保存完整 MEMMAP，用 `memmap_model.py` 复算 |
 | F05 | `exit_boot_services` | `EBS FAIL(...)` | 交接前内存图变化或重试耗尽 | 检查 `status/attempt/map/cap`，排除额外驱动分配 |
 | F06 | `handoff_to_kernel` | 止步 `hand-off to the kernel` 后静默 | 入口崩死、UART2 参数未生效或内核依赖异常 | 核对 `entry words`、`serial=3`、`debug=0x10014e`、`-enable_kprintf_spam` |
-| F07 | `watchdog_reset` | 交接约 89 s 后重新出现 `DDR`/`SPL`/`BL31` | 当前无 `Rk3588Emmc` `wdt-kick` 接管 `0xfeaf0000` | 确认复位前有无 XNU 输出；后续设计受限时长喂狗 |
+| F07 | `watchdog_reset` | 有交接及最后喂狗记录，重新出现 `DDR`/`SPL`/`BL31`，期间未见 panic、异常或重启提示 | 疑似看门狗超时，89 s 为预告窗口 | 对照时间戳及复位原因，另见 `details.post_handoff_resets` 中的 `mach_reboot_line` |
 | F08 | `panic_or_exception` | `panic` / `Synchronous Exception` / `ESR` / `FAR` / `ELR` | 如 `trust_cache_runtime_init` 缺 Image4/AMFI 或加密初始化失败 | 留存完整寄存器与调用点，用未剥离符号版反查 |
 | F09 | `secondary_cpu_online` | 后续多核阶段无从核上线 | PSCI/MPIDR、EL2→EL1 或 SGI/timer 异常 | 首轮固定 `cpus=1 sheng-smp=0`，不放开从核 |
 | F10 | `root_mount` | `Waiting for root device` | 诊断载荷预期无存储驱动和无 RAMDisk | 已远超首次验收目标；后续再接入根盘方案 |

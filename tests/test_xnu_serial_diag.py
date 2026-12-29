@@ -55,6 +55,31 @@ class XnuSerialDiagTests(unittest.TestCase):
         r = MOD.diagnose_serial_text(log)
         self.assertNotIn('F02_UNIXNU_CONFIG_NOT_LOADED', r['matched_fault_ids'])
 
+    def test_linux_then_xnu_panic_and_reboot(self):
+        log = (
+            'reboot: Restarting system\nDDR 9fa84341ce\n'
+            'DARWINBOOT: hand-off to the kernel\n'
+            'UniXNUBootWdt: ExitBootServices: last kick done, the SoC resets in about 89 s\n'
+            'kernel_bootstrap: trust_cache_init\n'
+            'panic(cpu 0): image4 interface not available @kern_trustcache.c:472\n'
+            'MACH Reboot\r\n\x00\x00 DDR 9fa84341ce\nU-Boot SPL 2017.09\nNOTICE: BL31: v2.3\n'
+        )
+        r = MOD.diagnose_serial_text(log)
+        self.assertEqual(r['matched_fault_ids'], ['F08_EARLY_PANIC'])
+        self.assertEqual(r['details']['wdt_reset_events'], [])
+        reset, = r['details']['post_handoff_resets']
+        self.assertEqual((reset['handoff_line'], reset['mach_reboot_line'], reset['line']), (3, 7, 8))
+        self.assertTrue(reset['saw_exception'])
+
+    def test_watchdog_needs_last_kick_and_no_other_reset_evidence(self):
+        handoff = 'DARWINBOOT: hand-off to the kernel\n'
+        kick = 'UniXNUBootWdt: ExitBootServices: last kick done, the SoC resets in about 89 s\n'
+        for extra in ('', kick + 'MACH Reboot\n', kick + 'panic(cpu 0)\n', kick + 'reboot: Restarting system\n'):
+            with self.subTest(extra=extra):
+                r = MOD.diagnose_serial_text(handoff + extra + 'DDR 9fa84341ce\n')
+                self.assertNotIn('F07_WATCHDOG_RESET', r['matched_fault_ids'])
+                self.assertEqual(len(r['details']['post_handoff_resets']), int('Restarting' not in extra))
+
     def test_full_xnu_stages_and_panic_extraction(self):
         log = (
             'DARWINBOOT: hand-off to the kernel\n'

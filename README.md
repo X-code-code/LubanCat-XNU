@@ -1,6 +1,8 @@
 # Catintosh · LubanCat-XNU
 
-在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。**【实机验证】已进入 UniXNU 菜单和 UEFI Shell，完成引导核 EL1 探测。【主机验证】原生内核已链接并通过 DarwinBoot 格式检查。尚未上板启动 XNU，板级草稿不可直接烧录。**
+在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。
+
+**【实机验证】单核原生 XNU 23.6.0 已执行，r9 通过 19 项 FIPSPOST 自检，在 `trust_cache_init` 因缺少 Image4 接口而 panic。** 尚未进入 BSD 或用户空间。下一步在主机上[验证 21H461 预链接依赖](docs/35-r10-prelink-plan.md)。板级草稿不可直接烧录。
 
 ## 快速入口
 
@@ -46,6 +48,7 @@
 - [32 早期串口启动参数与 __start→首个故障点审计](docs/32-early-serial-and-first-fault.md)
 - [33 DW 看门狗交接审计与独立受限喂狗方案的主机模型](docs/33-watchdog-handoff.md)
 - [34 可复现 source 构建与组件版本治理审计](docs/34-reproducible-source-build-and-version-governance.md)
+- [35 两次 XNU 实机复核与第 10 轮预链接分工](docs/35-r10-prelink-plan.md)
 
 ## 约束提醒
 
