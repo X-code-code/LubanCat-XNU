@@ -40,6 +40,11 @@
 - [26 独立 XNU 树完整内核链接（Bootstrap=0）执行记录](docs/26-full-kernel-link.md)
 - [27 LubanCat-4 V1 首次串口、UEFI 启动与特权级探针实测](docs/27-first-real-uefi-and-probe.md)
 - [28 首次 XNU 启动前复核、内存窗口及 DarwinBoot 主机验证](docs/28-native-handoff-review.md)
+- [29 第 9 轮：独立 source 模式 XNU 内核构建与验证](docs/29-source-crypto-kernel.md)
+- [30 Source 内核的 Image4 / AMFI / TrustCache 初始化审计](docs/30-image4-amfi-trustcache-audit.md)
+- [31 早期串口启动参数与 __start→首个故障点审计](docs/31-early-serial-and-first-fault.md)
+- [32 DW 看门狗交接审计与独立受限喂狗方案的主机模型](docs/32-watchdog-handoff.md)
+- [33 可复现 source 构建与组件版本治理审计](docs/33-reproducible-source-build-and-version-governance.md)
 
 ## 约束提醒
 
