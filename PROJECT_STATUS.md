@@ -1,5 +1,15 @@
 # 项目状态
 
+## 2026-12-29 复核（以本地 5566abd 为准）
+
+- 【主机验证】远端基础版及链式启动器版的 SHA-256 清单通过。启动器内嵌 FV 与独立文件逐字节相同，两个 U-Boot 脚本的头部和数据 CRC32 均通过。启动器构建目录的 346 个 EFI 文件均为 AArch64 PE32+，按内容去重后为 115 种。计数包含编译中间副本，无法据此判断板上功能。
+- 【主机验证】定制 clang-24 的 SHA-256 与 docs/12 一致，arm64-apple-ios17.0 下三个 XNU 内建函数的语法探测通过。二进制为 156,031,544 字节，原记录的 165 MiB 指安装目录。当前 Codex 终端可运行 PowerShell 7.7.0。
+- 【主机验证】third_party/xnu-ipados 仍为稀疏检出，5,178 个索引条目中 4,981 个标为跳过工作树。已取回的源码保持原状。9ffc01c 的日志显示板级配置解析和 DTS 检查通过，未验证 71 项补丁实际应用、XNU 编译或本板启动。
+- 【源码确认】Makefile 的 check 尚未调用 board/lubancat4/scripts/check-board.py。远端构建入口未传递 CAT_CGROUP_*，缺省时资源脚本只显示各项限制值。重跑前应核查 build-xnu-llvm.sh 对可配置 LLVM_WORK 目录的清理范围。
+- 【主机验证】Git 引用日志显示 main 历史已重建，archive/pre-sanitize-main 仍在本地。复核时 GitHub 公开分支 main 指向 6eebb9e，该版本 PROJECT_STATUS.md 和提交元数据仍含个人邮箱。5566abd 已有远端构建快照，尚未出现在 GitHub main。本次仅核验已有成果，未推送、未重编固件、未连接开发板。
+
+## 2026-12-28 原交接记录
+
 2026-12-28（北京时间），完成纯软件双线里程碑：**无 `sudo` 编通 `UniXNULubanCat4` `-L` 链式启动器版 UEFI（已剔除 `NorFlashDxe`，产出 `uefi-launcher.img`、`boot.scr`、`boot-std.scr`，`346/346` PE32+ 模块校验通过）**、**无 `sudo` 编通带 `llvm-xnu-builtin-type.patch` 的定制 `clang-24`（`AArch64`，`165 MB`），UniXNU Linux XNU 工具链除 GPU 阶段 `rustc`/`cargo` 外已全部就绪**、**`dt-bindings` 两份头文件完成上游核对**。本阶段全程未连接、未操作、未烧录任何开发板，未下载大型 Apple IPSW。
 
 ## 已验证（主机验证 / 源码确认）
