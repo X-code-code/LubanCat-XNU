@@ -1,0 +1,211 @@
+"""离线测试诊断载荷打包与独立回读校验（不依赖上游树或开发板）。"""
+import importlib.util
+import os
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    'build_diag_payload', ROOT / 'scripts/remote/build_diag_payload.py'
+)
+MOD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MOD)
+
+
+def make_synthetic_kernel(va_base: int = 0xFFFFFFF007004000, subtype: int = 0, exec_prot: int = 5) -> bytes:
+    seg = struct.pack('<II16sQQQQiiII', 0x19, 72, b'__TEXT', va_base, 0x4000, 0, 0x4000, exec_prot, exec_prot, 0, 0)
+    thread = bytearray(288)
+    struct.pack_into('<4I', thread, 0, 5, 288, 6, 68)
+    struct.pack_into('<Q', thread, 272, va_base + 0x1000)
+    blob = bytearray(0x4000)
+    struct.pack_into('<8I', blob, 0, 0xFEEDFACF, 0x0100000C, subtype, 2, 2, 360, 0, 0)
+    blob[32:392] = seg + thread
+    marker = b'kprintf initialized\0Serial mode specified: %08X\0Darwin Kernel Version 23.6.0\0'
+    blob[0x1200:0x1200 + len(marker)] = marker
+    return bytes(blob)
+
+
+def encode_adt_node(props: list[tuple[str, bytes]], children: list[bytes] = ()) -> bytes:
+    out = bytearray(struct.pack('<II', len(props), len(children)))
+    for key, val in props:
+        out += key.encode('ascii').ljust(32, b'\0')
+        out += struct.pack('<I', len(val))
+        out += val
+        pad = (-len(val)) & 3
+        if pad:
+            out += bytes(pad)
+    for child in children:
+        out += child
+    return bytes(out)
+
+
+def make_synthetic_adt(
+    dram_base: int = 0x200000,
+    dram_size: int = 0xEFE00000,
+    owned_size: int = 0x80000000,
+    seed: bytes | None = None,
+    extra_chosen: tuple[tuple[str, bytes], ...] = (),
+    extra_memmap: tuple[tuple[str, bytes], ...] = (),
+    psci_method: bytes = b'smc\0',
+    stride: int = 0x20000,
+    tb_hz: int = 24000000,
+    cpu_order: list[int] | None = None,
+) -> bytes:
+    if seed is None:
+        seed = os.urandom(256)
+    if cpu_order is None:
+        cpu_order = [0x400, 0x500, 0x600, 0x700, 0x000, 0x100, 0x200, 0x300]
+    memmap = encode_adt_node([('name', b'memory-map\0'), *extra_memmap])
+    chosen = encode_adt_node(
+        [
+            ('name', b'chosen\0'),
+            ('dram-base', struct.pack('<Q', dram_base)),
+            ('dram-size', struct.pack('<Q', dram_size)),
+            ('random-seed', seed),
+            ('darwinboot-memory-size', struct.pack('<Q', owned_size)),
+            *extra_chosen,
+        ],
+        [memmap],
+    )
+    cpu_nodes = [
+        encode_adt_node([
+            ('name', f'cpu{i}\0'.encode()),
+            ('reg', struct.pack('<I', mpidr)),
+            ('device_type', b'cpu\0'),
+            ('timebase-frequency', struct.pack('<I', tb_hz)),
+        ])
+        for i, mpidr in enumerate(cpu_order)
+    ]
+    cpus = encode_adt_node([('name', b'cpus\0')], cpu_nodes)
+    psci = encode_adt_node([('name', b'psci\0'), ('method', psci_method)])
+    intc = encode_adt_node([
+        ('name', b'intc\0'),
+        ('compatible', b'arm,gic-v3\0'),
+        ('reg', struct.pack('<QQQQ', 0x600000, 0x10000, 0x680000, 0x100000)),
+        ('redistributor-stride', struct.pack('<Q', stride)),
+    ])
+    uart = encode_adt_node([
+        ('name', b'uart16550\0'),
+        ('reg', struct.pack('<QQ', 0xB50000, 0x100)),
+        ('reg-shift', struct.pack('<I', 2)),
+        ('reg-io-width', struct.pack('<I', 4)),
+    ])
+    arm_io = encode_adt_node(
+        [('name', b'arm-io\0'), ('ranges', struct.pack('<QQQ', 0, 0xFE000000, 0x1000000))],
+        [intc, uart],
+    )
+    defaults = encode_adt_node([
+        ('name', b'defaults\0'),
+        ('sleep-disabled', struct.pack('<I', 1)),
+        ('vmm-present', struct.pack('<I', 1)),
+    ])
+    options = encode_adt_node([('name', b'options\0')])
+    product = encode_adt_node([('name', b'product\0'), ('model', b'embedfire,rk3588s-lubancat-4\0')])
+    return encode_adt_node(
+        [('name', b'device-tree\0')],
+        [chosen, cpus, psci, arm_io, defaults, options, product],
+    )
+
+
+class DiagPayloadTests(unittest.TestCase):
+    def test_board_draft_remains_safe(self):
+        cfg = MOD.validate_board_draft()
+        self.assertTrue(cfg['board']['example'])
+        self.assertEqual(cfg['payload']['dram_size'], '0x0')
+        self.assertNotIn('userdata', cfg)
+
+    def test_cmdline_rules(self):
+        args = MOD.validate_cmdline(MOD.DEFAULT_CMDLINE)
+        self.assertIn('cpus=1', args)
+        self.assertIn('sheng-smp=0', args)
+        for bad in (
+            '-v serial=3 debug=0x10014e -enable_kprintf_spam sheng-smp=0',  # missing cpus=1
+            '-v serial=3 debug=0x10014e -enable_kprintf_spam cpus=1 sheng-smp=1',  # smp enabled
+            '-v serial=3 debug=0x10014e -enable_kprintf_spam cpus=1 sheng-smp=0 cpumask=31',  # both
+            '-v serial=3 debug=0x100146 -enable_kprintf_spam cpus=1 sheng-smp=0',  # missing DB_KPRT
+            '-v serial=0 debug=0x10014e -enable_kprintf_spam cpus=1 sheng-smp=0',  # missing serial bit
+            '-v serial=3 debug=0x10014e cpus=1 sheng-smp=0',  # missing spam switch
+        ):
+            with self.subTest(bad=bad), self.assertRaises((MOD.PayloadError, ValueError)):
+                MOD.validate_cmdline(bad)
+
+    def test_macho_parser_and_negatives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ok = Path(tmp) / 'ok.macho'
+            ok.write_bytes(make_synthetic_kernel())
+            info = MOD.parse_macho_arm64(ok)
+            self.assertEqual(info['va_base_hex'], '0xfffffff007004000')
+            self.assertEqual(info['block32m_offset_hex'], '0x1004000')
+            self.assertTrue(info['markers']['kprintf_initialized'])
+            self.assertFalse(info['markers']['source_corecrypto14_bootstrap'])
+            bad_exec = Path(tmp) / 'noexec.macho'
+            bad_exec.write_bytes(make_synthetic_kernel(exec_prot=3))
+            with self.assertRaises(MOD.PayloadError):
+                MOD.parse_macho_arm64(bad_exec)
+
+    def test_full_payload_readback_verify_and_negatives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp) / 'payload-esp'
+            (pdir / 'EFI/UniXNU/Payloads').mkdir(parents=True)
+            (pdir / MOD.PAYLOAD_REL_KERNEL).write_bytes(make_synthetic_kernel())
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(make_synthetic_adt())
+            (pdir / MOD.PAYLOAD_REL_TOML).write_text(
+                MOD.render_unixnu_toml(MOD.DEFAULT_CMDLINE), encoding='utf-8', newline='\n'
+            )
+            MOD.write_sha256sums(pdir)
+            report = MOD.verify_payload_dir(pdir, expected_cmdline=MOD.DEFAULT_CMDLINE)
+            self.assertTrue(report['verified'])
+            self.assertTrue(report['adt']['random_seed_value_omitted'])
+            self.assertEqual(report['adt']['cpu_count'], 8)
+            self.assertEqual(report['sha256sums']['verified_count'], 3)
+
+            # Mutate ADT with forbidden sidecar placeholder and check rejection.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                make_synthetic_adt(extra_memmap=(('RAMDisk', bytes(16)),))
+            )
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            # Mutate ADT with excluded table and zero seed.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                make_synthetic_adt(extra_chosen=(('darwinboot-memory-excluded', bytes(32)),))
+            )
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(make_synthetic_adt(seed=bytes(256)))
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            # Restore good ADT, then inject unexpected extra file into Payloads/.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(make_synthetic_adt())
+            extra = pdir / 'EFI/UniXNU/Payloads/kernel.macho.trustcache'
+            extra.write_bytes(b'dummy')
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+            extra.unlink()
+
+            # Check TOML negative: auto-boot timeout >= 0, shutdown action, or dtb property.
+            bad_toml = MOD.render_unixnu_toml(MOD.DEFAULT_CMDLINE).replace('timeout = -1', 'timeout = 3')
+            (pdir / MOD.PAYLOAD_REL_TOML).write_text(bad_toml, encoding='utf-8', newline='\n')
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            bad_toml2 = MOD.render_unixnu_toml(MOD.DEFAULT_CMDLINE).replace(
+                'path = "Payloads/kernel.macho"', 'path = "Payloads/kernel.macho"\ndtb = "foo.dtb"'
+            )
+            (pdir / MOD.PAYLOAD_REL_TOML).write_text(bad_toml2, encoding='utf-8', newline='\n')
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+
+if __name__ == '__main__':
+    unittest.main()

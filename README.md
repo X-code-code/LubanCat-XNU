@@ -40,6 +40,7 @@
 - [26 独立 XNU 树完整内核链接（Bootstrap=0）执行记录](docs/26-full-kernel-link.md)
 - [27 LubanCat-4 V1 首次串口、UEFI 启动与特权级探针实测](docs/27-first-real-uefi-and-probe.md)
 - [28 首次 XNU 启动前复核、内存窗口及 DarwinBoot 主机验证](docs/28-native-handoff-review.md)
+- [29 最小单核 XNU 诊断启动载荷准备与离线复核](docs/29-minimal-xnu-diag-payload.md)
 
 ## 约束提醒
 

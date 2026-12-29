@@ -1,5 +1,12 @@
 # 项目状态
 
+## 2026-12-29 最小单核 XNU 诊断启动载荷准备与离线复核
+
+- 【源码确认】完成 `UniXNU` / `DarwinBoot` / `uefi-orangepi5` 介质发现与加载机制审计：现有 `uefi-launcher.img`（`189a9d3-unixnu`）已内建 `UniXNU.efi`/`UniXNUDxe.efi`/`DarwinBoot.efi`，无需重编固件或额外 EFI 程序；`UniXNU` 枚举 FAT 卷读取 `\EFI\UniXNU\unixnu.toml`（不校验卷标），`path = "Payloads/kernel.macho"` 自动配对同名 `.adt`，无 IPSW/RAMDisk/TrustCache/GpuAddon/vroot 时最小组合为 `unixnu.toml + kernel.macho + kernel.macho.adt`；`Toml.c` 支持负整数，`timeout = -1` + `default = "exit"` 阻止自动启动并保留退出至 UEFI Shell。
+- 【主机验证】新增可替换内核打包与独立回读校验脚本 [scripts/remote/build_diag_payload.py](scripts/remote/build_diag_payload.py)、最终载荷 DarwinBoot C 复核脚本 [scripts/remote/verify_darwinboot_payload.py](scripts/remote/verify_darwinboot_payload.py)、U-Boot 2017.09 非持久化脚本工具 [scripts/remote/uboot_diag_script.py](scripts/remote/uboot_diag_script.py)、14 阶段/5 里程碑离线串口诊断器 [scripts/remote/diagnose_xnu_serial.py](scripts/remote/diagnose_xnu_serial.py) 及对应回归测试（`tests/test_diag_payload.py`、`tests/test_uboot_script.py`、`tests/test_xnu_serial_diag.py`），文档见 [docs/29](docs/29-minimal-xnu-diag-payload.md)。`board/lubancat4/board.toml` 仍保持 `example=true`、`dram_size="0x0"`、无 `[userdata]`。
+- 【主机验证】在隔离工作区 `experiments/boot-payload/` 以 `r2` 裸 `prelinked` 内核（`14,390,864` B，`17cbdaee...73d0310`，明确标注 `prelinked-host-only` / `runtime_ready=false`）产出并回传至 `output/diag-payload-20261229/`：`kernel.macho.adt`（`12,844` B，`d638d65c...f0`）、`unixnu.toml`（`806` B，`9237b493...dd`）、离线 64 MiB `diag-esp.fat.img`（`855955c6...96`）、两版 `boot-diag.scr`（`table_end=0`/`0xffffffff`）与完整 `SHA256SUMS`。上游真实 `DarwinBoot` C `ParseKernel`/`AdtNode`/`PlaceImage` 及 4 份实机日志 15/15 `MEMMAP` 块（唯一候选 `[0x41004000, 0xc1004000)`，主机模型候选，未实机分配/EBS/执行）全部通过。Linux 28 项单元测试（27 ok、1 因未上传含设备身份原始日志跳过）通过。
+- 【当前受阻】待 OpenCode 交付 `source` 加密版内核与核实 `trust_cache_runtime_init`（Image4/AMFI），并用同一工具链重打包复核；现有内核无 `wdt-kick`（约 89 s 复位风险）。本轮未操作开发板、串口或 `experiments/r2/`/`experiments/r9/`，部署须用户单独批准。
+
 ## 2026-12-29 首次 XNU 串口实验的验收点
 
 - 【主机验证】复查工作站 `experiments/r2`，现有精简内核 SHA-256 仍为 `17cbdaee…73d0310`，`.crypto-bootstrap-mode` 为 `prelinked`，在 `experiments/` 未见新 `kernel.macho` 或配套 ADT。精简内核中可找到 `kprintf initialized`、`Serial mode specified: %08X` 和 `kernel_bootstrap: %s` 字符串。
