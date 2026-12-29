@@ -15,6 +15,13 @@ PATCH_FILE="${LLVM_PATCH:-$CAT_ROOT/third_party/UniXNU/scripts/linux/llvm-xnu-bu
 WORK="${LLVM_WORK:-$CAT_ROOT/build/llvm-work}"
 JOBS="${LLVM_JOBS:-6}"
 KEEP_WORK=0
+build_real=$(realpath -m "$CAT_ROOT/build")
+work_real=$(realpath -m "$WORK")
+if [[ "$work_real" != "$build_real/"* || "$work_real" == "$build_real" || -L "$WORK" ]]; then
+    echo "LLVM_WORK must be a non-symlink path under $build_real: $WORK" >&2
+    exit 2
+fi
+WORK="$work_real"
 
 while (( $# )); do
     case "$1" in
