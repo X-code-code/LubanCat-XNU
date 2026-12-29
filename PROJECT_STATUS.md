@@ -1,5 +1,11 @@
 # 项目状态
 
+## 2026-12-29 r14 备份中断，待板子复位
+
+- 【当前受阻】Ubuntu 无线失联后，串口读取无线统计触发 `aic8800_fdrv` 内核 panic。SSH、USB 网卡与串口尚未恢复。需按 RESET 或重新上电，默认进 Ubuntu。未刷盘、未改分区或默认启动。最近一次 XNU 实机基线仍为 Run #12。
+- 【主机验证】D 盘已有 2,251 / 14,912 块（9,441,378,304 B，15.1%），两个硬件启动区及 FAT 启动分区已核对。**缺大部分根分区与尾 GPT，禁止整盘恢复**。重启后从 0 重读，仅复用本轮读数匹配的缓存块。详见 [docs/45](docs/45-r14-emmc-backup-and-root-review.md)。
+- 【主机验证】`be2721d` 的工作站 `make -j6 check` 通过。完整 21H461 OS 与 SystemOS 双窗口镜像（8,948 MiB）已通过真实驱动解析器和摘要检查。未上板，尚未验证独立救援路径、离线缩容或完整系统启动。
+
 ## 2026-12-29 Run #12（`r13c-smp`）：LubanCat-4 V1 全部 8/8 核 SMP 实机上线
 
 - 【实机验证】复用 `r13b` 内核（未重编），仅更新 `unixnu.toml`（`33fe7131…4efe`，移除 `cpus=1`，设 `sheng-smp=1 armcpu-self-ipi=1 armcpu-mmio-sgi=0 cat-wdt-kick=45`；旧 `unixnu-r13b-v2.toml` 已备份至板端 `~/cat-backup-r13a/`）。完整日志 `logs/uart-r13c-smp-20261229-214030-984.log`（`462,292` B，`6,578` 行，`bc63b5dd…87e9`）：

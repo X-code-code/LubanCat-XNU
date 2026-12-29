@@ -58,6 +58,7 @@
 - [42 `r11`/`r12` 四轮实机突破：DSI0 GOP、真实 TrustCache、APFS 挂载与 `launchd`/`restored_external` 用户态启动](docs/42-r11-r12-dsi0-trustcache-apfs-launchd.md)
 - [43 `r13` 实机验证：受限 DW 看门狗保活、`IOMobileFramebufferLegacy` 上线及存储/触控/多核路线审计](docs/43-r13-wdt-keeper-display-and-storage-plan.md)
 - [44 Run #12（`r13c-smp`）：LubanCat-4 V1 全部 8 核 SMP 实机上线验证](docs/44-r13c-8core-smp-live-verification.md)
+- [45 r14 板载 eMMC 备份与完整系统镜像验收](docs/45-r14-emmc-backup-and-root-review.md)
 
 ## 约束提醒
 
