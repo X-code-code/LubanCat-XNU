@@ -1,6 +1,6 @@
 # Catintosh · LubanCat-XNU
 
-在野火 LubanCat-4（RK3588S，8 GB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，评估 iPadOS 17.7.11（`arm64`）与现代 macOS（`arm64e`）的可行性。已完成 V1 运行配置下的 Ubuntu 只读勘测。**UEFI、XNU 尚未上板启动，现有产物不可直接烧录。**
+在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。**【实机验证】已进入 UniXNU 菜单和 UEFI Shell，完成引导核 EL1 探测。【主机验证】原生内核已链接并通过 DarwinBoot 格式检查。尚未上板启动 XNU，板级草稿不可直接烧录。**
 
 ## 快速入口
 
@@ -39,6 +39,7 @@
 - [25 显示、GPU、USB、网络源码差异分析与离线小测试](docs/25-display-gpu-usb-net-diff.md)
 - [26 独立 XNU 树完整内核链接（Bootstrap=0）执行记录](docs/26-full-kernel-link.md)
 - [27 LubanCat-4 V1 首次串口、UEFI 启动与特权级探针实测](docs/27-first-real-uefi-and-probe.md)
+- [28 首次 XNU 启动前复核、内存窗口及 DarwinBoot 主机验证](docs/28-native-handoff-review.md)
 
 ## 约束提醒
 

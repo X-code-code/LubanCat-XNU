@@ -1,5 +1,13 @@
 # 项目状态
 
+## 2026-12-29 启动前复核与主机检查（工具提交 `0d9b4ac`）
+
+- 【主机验证】`make -j6 check` 通过 61 项 Python 和 5 项存储模型测试，已回传并校验 5 份结果。新探针增加 `CLIDR_EL1`，仅做主机模拟和交叉编译。旧探针的 18 项实测数据仍有效。
+- 【实机验证 / 主机验证】首次启动留下的 4 份日志共 15 个内存图均通过解析。Shell 阶段低地址连续段最短，为 `[0x40000000,0xed1e0000)`。按真实内核对齐，15 次首选均为 `[0x41004000,0xc1004000)`。临时 DTS 描述第一段 DRAM，长度 `0xefe00000`，另设内核窗口 `0x80000000`。正式板级草稿不变。
+- 【主机验证】`scripts/remote/check_native_handoff.py` 调用锁定版 DarwinBoot 主机测试，两份完整内核通过 `ParseKernel`。12,844 B 临时 ADT 通过窗口解析及 UART2、GICv3、PSCI、CPU 和时钟复核。实际 `AllocatePages`、EBS、XNU 执行均未验证。详见 [docs/28](docs/28-native-handoff-review.md)。
+- 【源码确认 / 当前受阻】Linux 有效 IDC 模拟可解释 A55 的 bit 28 差异，尚待 CLIDR 验证。裸内核下一步在隔离树构建 `source` 版本并保留完整 POST，单独查明 Image4/AMFI 注册。当前 `startup.o` 会初始化 Trust Cache，未在对象及归档中发现两个注册函数的直接外部引用。现有内核未链接承载 `wdt-kick` 的 eMMC 驱动，须考虑交接后约 89 秒的复位风险。先验单核串口，再测 GIC 与定时器、SMP。
+- 本轮未操作开发板或介质，未改上游缓存，未推送 GitHub。以下为各阶段历史记录，板上当前运行态未重新确认。
+
 ## 2026-12-29 首次实机串口、UniXNULubanCat4 UEFI 启动与 EL1 探针实测
 
 - 【实机验证】`COM7`（`1500000 8N1`）完整捕获 DDR/SPL/BL31/U-Boot 2017.09 到 Ubuntu 登录日志（`21,843` B）及 U-Boot 控制台只读探测：无 `loady`/`loadb`/`loadx`；支持 `usb`/`fatload`/`booti`/`ums`/`rockusb`/`fastboot`；`Net: No ethernet found.`；**`fdtcontroladdr` 环境变量为空**（实际 `fdt_blob=0xeb9f9978`）；U-Boot 下 eMMC 为 `TWSC` `58.3 GiB` `HS200`。
@@ -58,7 +66,7 @@
 ## 2026-12-29 ARM64 CPU 特性、MMU 页粒度与 ARM64e 硬件可行性深度核查
 
 - 【实机验证 / 源码确认】结合 Linux `v6.1` `arch/arm64/kernel/{cpufeature.c,cpuinfo.c}` 与板上只读接口（普通用户，未用 `root`、未加载模块、未重启或改配置），完整查明 EL0 `MRS` 过滤机制：
-  - `MIDR_EL1`（返回当前核真实值：`CPU0–3` Cortex-A55 `r2p0` `0x412fd050`，`CPU4–7` Cortex-A76 `r4p0` `0x414fd0b0`）与 `CTR_EL0`（`SCTLR_EL1.UCT=1` 硬件直通：A55 `0x94448004` VIPT，A76 `0x9444c004` PIPT，两簇均为 64 B 行长）为单核真实硬件值；全量采集保存在本机忽略目录 `output/cpuid-full-20261229-094001/`。
+  - `MIDR_EL1` 返回当前核标识。Linux EL0 的 `CTR_EL0` 为 A55 `0x94448004`、A76 `0x9444c004`，硬件直通假设已由 [docs/28](docs/28-native-handoff-review.md) 修正。全量采集保存在本机忽略目录 `output/cpuid-full-20261229-094001/`。
   - `ID_AA64MMFR0_EL1` 在 EL0 返回 `0x00000111ff000000`、`MMFR1=0x0`、`MMFR2=0x0` 系 `FTR_HIDDEN` 字段填入 `safe_val` 所致，**绝不能据 EL0 读数误判页粒度支持**。
   - `/proc/config.gz` 已开 `CONFIG_ARM64_PTR_AUTH=y`、`CONFIG_ARM64_BTI=y`、`CONFIG_ARM64_SVE=y`、`CONFIG_ARM64_MTE=y`（对应字段均为 `FTR_VISIBLE` 且 `FTR_STRICT`），`dmesg` 0 条 `SANITY CHECK` 告警且 `/proc/sys/kernel/tainted=4096`（仅 `TAINT_OOT_MODULE`，**`TAINT_CPU_OUT_OF_SPEC=0`**），证明 8 核在 EL2 启动期读取的 `FTR_STRICT` 字段不存在“大核支持、小核不支持”的异构差异；Linux `6.1` 标准只读接口即使在 `root` 下亦不导出原始 `ID_AA64*`。
 - 【ARM 官方资料确认】核对 Cortex-A55 TRM（`100442`，`r2p0`）与 Cortex-A76 TRM（`100798`，`r4p0`）：

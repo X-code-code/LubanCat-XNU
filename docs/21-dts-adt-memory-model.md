@@ -33,6 +33,8 @@
 
 ## 3. DarwinBoot 内存窗口算法模型
 
+【源码确认 / 主机验证】实机日志回放后的修订见 [docs/28](28-native-handoff-review.md)。无排除表时采用 `DarwinBoot.c` 的 `AllocateWindow`，按固件顺序寻找完整的连续空闲窗口。带表才采用 `AllocateSpan` 和下面的候选排名。用 `--kernel-base` 指定最低非空段虚拟地址，默认仅模拟零偏移。`--no-window-auto` 对应 `window-auto=0`。跨越 4 GiB 的窗口即使起点低也不能判为全窗可直接 DMA。
+
 `scripts/remote/memmap_model.py` 按 `third_party/DarwinBoot/DarwinBootPkg/Driver/MemoryWindow.h` 移植以下函数（仅主机模型，不执行 UEFI 分配）：
 
 - 可用/可释放类型：`DarwinMemoryUsable` 只含 `free`、`loader code`、`loader data`；`DarwinMemoryOutsideReleasable` 另含 `boot services code/data`，且排除带 `EFI_MEMORY_RUNTIME` 的项。
@@ -53,7 +55,7 @@
 - 【主机验证】`memmap_model.py` 的 `dma_report` 输出：`free_bytes_below_limit`、`usable_bytes_below_limit`、`free_runs_below_limit`、`largest_free_run_below_limit`、`window_fully_below_limit`、`window_part_below_limit`、`bounce_buffer_possible`（最大连续空闲段 `>= 64 KiB`）。对合成 8 GiB 两段内存图（3 GiB free `<4 GiB` + 512 MiB reserved + 3.5 GiB free `>=4 GiB`）：
   - 默认 256 MiB 窗口模型选择 `0x40000000`（`<4 GiB`，窗口完全低于 4 GiB，DMA 安全）；
   - 带 4 槽 excluded 表时触发动态高窗口 `0xE0000000`，窗口起始 `0x120000000` 位于 4 GiB 以上，但 `free_bytes_below_limit=3 GiB` 且 `bounce_buffer_possible=true`，即 Rk3588Emmc 仍必须依赖 `<4 GiB` bounce buffer 或后续把窗口/内存窗口配置约束到 4 GiB 以下。
-- 以上为模型与源码事实，**不是本板实测 MEMMAP 或实机 DMA 结果**；本板 `MEMMAP:` 仍待外部介质启动 `uefi-launcher.img` 后只读采集。
+- 以上为合成输入示例。本板实测内存图见 [docs/27](27-first-real-uefi-and-probe.md)，尚未验证 XNU 的实际 DMA。
 
 ## 5. 复现与边界
 
@@ -64,4 +66,4 @@ python3 -B scripts/remote/memmap_model.py --log /path/to/serial.log \
 ```
 
 - 所有测试只读仓库已有文件并用临时目录；`test_cli_and_board_invariants` 断言运行前后 `board/lubancat4/board.toml` 字节完全相同、`example=true`、`dram_size="0x0"`。
-- 【尚未确认】真实 LubanCat-4 的 `MEMMAP:`、实际 `owned_memory_size`/floor/excluded 表取值及是否启用 `Rk3588Emmc` 仍待实机只读阶段决定。
+- 【尚未确认】真实加载时的分配和最终内存图。首次候选为无排除表的 2 GiB 窗口，暂不启用 `Rk3588Emmc`。

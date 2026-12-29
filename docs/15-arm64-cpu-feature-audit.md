@@ -38,9 +38,9 @@
      - `reg->user_mask`：仅对 `FTR_VISIBLE`（或满足编译宏的 `FTR_VISIBLE_IF_IS_ENABLED`）字段置全 `1`；
      - `reg->user_val`：对所有 **`FTR_HIDDEN`** 字段填入静态定义的“不支持安全默认值” `ftrp->safe_val`（`cpufeature.c:919-925`）。
 
-2. **硬件直通路径（`CTR_EL0`、`DCZID_EL0`、`CNTFRQ_EL0`）**：
-   - 【源码确认】这三个寄存器的 `Op1 == 3`（不属于 `is_emulated()` 的 `Op1 == 0` 范围）。当内核设置 `SCTLR_EL1.UCT == 1`、`UCT`/`UZE`、`CNTKCTL_EL1.EL0PCTEN` 时，EL0 `MRS` **直接由当前物理核心硬件执行，不陷入内核**。
-   - 【用户态验证】本板实测证伪了“EL0 一切寄存器都被统一化”的假设：绑核读取 `CTR_EL0` 时，**`CPU0`–`CPU3`（A55）返回 `0x94448004`（`L1Ip = 2`，VIPT），`CPU4`–`CPU7`（A76）返回 `0x9444c004`（`L1Ip = 3`，PIPT）**，与 `dmesg` 逐核打印完全吻合。
+2. **另有访问控制的寄存器（`CTR_EL0`、`DCZID_EL0`、`CNTFRQ_EL0`）**
+   - 【源码确认】`Op1 == 3` 只排除了前述通用 MRS 钩子。Linux 可清除 `SCTLR_EL1.UCT`，让 `ctr_read_handler` 返回系统可见的有效 CTR。字段按核有差异也不能证明整条读数来自直通。
+   - 【实机验证】Linux EL0 绑核读到 A55 `0x94448004`、A76 `0x9444c004`。UEFI 在 A55 引导核 EL1 读到 `0x84448004`。两次 A55 读数差在 IDC。有效值模拟和待验证的 CLIDR 条件见 [docs/28](28-native-handoff-review.md)。
 
 ### 2.2 字段可见性分类与本板实测对照
 
@@ -48,16 +48,17 @@
 
 | 分类 | 代表寄存器字段 | EL0 返回规则 | 本板 EL0 实测值 | 能否据 EL0 下结论 |
 | --- | --- | --- | --- | --- |
-| 单核真实值 | `MIDR_EL1`、`CTR_EL0`（`UCT=1`） | 当前核物理值 | A55 `0x412fd050` / `0x94448004`；A76 `0x414fd0b0` / `0x9444c004` | **可以**直接代表各核真实值 |
-| 系统交集可见（`FTR_VISIBLE` / 已启用的 `FTR_VISIBLE_IF_IS_ENABLED`） | `ISAR0.{AES,SHA*,CRC32,Atomic,RDM,DP}`、`ISAR1.{DPB,LRCPC,APA,API,GPA,GPI}`、`ISAR2.{APA3,GPA3}`、`PFR0.{FP,AdvSIMD,SVE,DIT}`、`PFR1.{BT,SSBS,MTE}` | 全核归约后的 `sys_val` | `ISAR0=0x100010211120`、`ISAR1=0x100001`、`ISAR2=0x0`、`PFR0=0x110011`、`PFR1=0x0` | 结合 `FTR_STRICT` 与 `tainted` 无告警可反推全核一致（见 2.3） |
+| 单核标识 | `MIDR_EL1` | 当前核物理值 | A55 `0x412fd050`，A76 `0x414fd0b0` | 可与 sysfs 交叉验证 |
+| 缓存特征 | `CTR_EL0` | 取决于 UCT 和内核模拟 | A55 `0x94448004`，A76 `0x9444c004` | 不能据此判定硬件原始 IDC |
+| 系统交集可见（`FTR_VISIBLE` / 已启用的 `FTR_VISIBLE_IF_IS_ENABLED`） | `ISAR0.{AES,SHA*,CRC32,Atomic,RDM,DP}`、`ISAR1.{DPB,LRCPC,APA,API,GPA,GPI}`、`ISAR2.{APA3,GPA3}`、`PFR0.{FP,AdvSIMD,SVE,DIT}`、`PFR1.{BT,SSBS,MTE}` | 全核归约后的 `sys_val` | `ISAR0=0x100010211120`、`ISAR1=0x100001`、`ISAR2=0x0`、`PFR0=0x110011`、`PFR1=0x0` | 结合 `FTR_STRICT` 与 `tainted` 评估跨核差异（见 2.3） |
 | 内核强制隐藏（`FTR_HIDDEN`） | **`MMFR0` 除 `ECV` 外全部字段**（`TGran*`、`TGran*_2`、`PARange`、`ASIDBits`）、**`MMFR1` 除 `AFP` 外全部字段**（`PAN`、`VH`、`HAFDBS`）、**`MMFR2` 除 `AT` 外全部字段**（`UAO`、`CnP`、`VARange`）、`PFR0.{EL0..EL3,GIC,RAS}` | 固定返回 `ftrp->safe_val` | `MMFR0=0x00000111ff000000`、`MMFR1=0x0`、`MMFR2=0x0` | **绝对不能**据此判断硬件不支持；EL0 看到的是内核伪装的“不支持”编码 |
 
-### 2.3 `FTR_STRICT` 与 `TAINT_CPU_OUT_OF_SPEC` 对大小核一致性的证明
+### 2.3 `FTR_STRICT` 与 `TAINT_CPU_OUT_OF_SPEC` 能提供的证据
 
-- 【源码确认】在 `cpufeature.c:34-36, 1045-1075` 中，任何标记为 `FTR_STRICT` 的字段若在从核（`CPU1`–`CPU7`，EL2 启动阶段直接读取原始寄存器 `__cpuinfo_store_cpu()`）与引导核（`CPU0`）之间不一致，内核会打印 `CPU features: SANITY CHECK: Unexpected variation in ...` 并置位 `TAINT_CPU_OUT_OF_SPEC`（bit 18，值 `262144`）。
+- 【源码确认】Linux v6.1.118 在 `arch/arm64/kernel/cpufeature.c` 检出受严格掩码约束的差异时会报告 `SANITY CHECK` 并设置 `TAINT_CPU_OUT_OF_SPEC`。按 [include/linux/panic.h](https://github.com/gregkh/linux/blob/v6.1.118/include/linux/panic.h)，这是 bit 2（掩码 `0x4`），bit 18 是 `TAINT_TEST`。
 - 【源码确认】`APA`、`API`、`APA3`、`GPA`、`GPI`、`GPA3`、`BT`、`SVE`、`MTE`、`Atomic`、`PAN`、`VH`、`UAO`、`CnP` 全部定义为 **`FTR_STRICT`**（`cpufeature.c:180-375`）。
 - 【实机验证】本板 `dmesg`（`dmesg_restrict=0`，普通用户完整可读）全文 **0 条 `SANITY CHECK` 告警**；`/proc/sys/kernel/tainted` 实测值为 `4096`（仅 `1 << 12 = TAINT_OOT_MODULE`，对应树外 USB 无线网卡驱动 `aic8800_fdrv`），**`TAINT_CPU_OUT_OF_SPEC` 位为 `0`**。
-- **推论**：不仅全系统交集下 `APA=API=APA3=GPA=GPI=GPA3=BT=0`，而且 **Cortex-A76 大核与 Cortex-A55 小核在这些 `FTR_STRICT` 字段上不存在“大核支持、小核不支持而被静默抹平”的异构差异**。
+- 【技术推测】`4096 & 0x4 = 0`。未发现 Linux 报告这些严格字段有大小核差异，支持两簇均无 PAC/BTI 的判断。厂商内核与上游的差异未逐项核对，尚不能用这一结果代替 A76 的特权级采样。
 
 ### 2.4 `root` 权限在现有标准 Linux 接口下能否拿到原始 `ID_AA64*`
 
@@ -77,7 +78,7 @@
 - 【用户态验证 / 实机验证】
   - `AT_HWCAP = 0x119fff`（`HWCAP_PACA = 0`、`HWCAP_PACG = 0`），`AT_HWCAP2 = 0x0`（`HWCAP2_BTI = 0`）。
   - 8 核绑核 EL0 `MRS`：`APA=API=GPA=GPI=APA3=GPA3=BT=0`；结合 `/proc/config.gz` 已开 `CONFIG_ARM64_PTR_AUTH=y`、`CONFIG_ARM64_BTI=y` 且 `TAINT_CPU_OUT_OF_SPEC = 0`，确认 8 核均无 PAC 与 BTI。
-- 【尚未确认】本板尚未直接进入 UEFI（EL1/EL2）打印未过滤的 `ID_AA64ISAR1_EL1` / `ID_AA64PFR1_EL1` 原始字面值（诊断程序 `CatintoshProbe.efi` 已准备就绪，见第 4 节）。
+- 【实机验证】A55 引导核 EL1 的 `ID_AA64ISAR1_EL1=0x100001`、`ID_AA64PFR1_EL1=0x10` 见 [docs/27](27-first-real-uefi-and-probe.md)。其余核特权级原值尚未采集。
 
 ### 3.2 MMU 页粒度与地址宽度（摘要，详析见 `docs/16`）
 
@@ -121,7 +122,7 @@
 - 核心与执行级：`CurrentEL`、`MPIDR_EL1`、`MIDR_EL1`、`REVIDR_EL1`
 - 处理器与指令集特性：`ID_AA64PFR0_EL1`、`ID_AA64PFR1_EL1`、`ID_AA64ISAR0_EL1`、`ID_AA64ISAR1_EL1`、`ID_AA64ISAR2_EL1`（使用数值编码 `S3_0_C0_C6_2` 兼容旧汇编器）
 - 内存模型与调试：`ID_AA64MMFR0_EL1`、`ID_AA64MMFR1_EL1`、`ID_AA64MMFR2_EL1`、`ID_AA64DFR0_EL1`
-- 缓存、清零块与时钟：`CTR_EL0`、`DCZID_EL0`、`CNTFRQ_EL0`
+- 缓存、清零块与时钟包括 `CTR_EL0`、`DCZID_EL0`、`CNTFRQ_EL0`。首次实测后才添加 `CLIDR_EL1`，下列哈希对应旧探针。
 - 当前控制状态：`SCTLR_EL1`、`TCR_EL1`，并**仅在 `CurrentEL == EL2` 时条件读取** `HCR_EL2`、`SCTLR_EL2`、`TCR_EL2`（避免在已降级至 EL1 的 `UniXNULubanCat4` 固件中触发同步异常）。
 
 - 【主机验证】在远程工作站以 `-std=c11 -ffreestanding -Wall -Wextra -Werror -O2 -fshort-wchar -fno-stack-protector` 完成三项交叉编译格式校验：
@@ -135,13 +136,13 @@
 
 | CPU 特性 | A55 (`r2p0`) | A76 (`r4p0`) | Linux 可用 | 原始硬件确认 | 对 XNU 的影响 |
 | --- | --- | --- | --- | --- | --- |
-| **PACA**（地址指针认证） | 不支持 | 不支持 | 否（`HWCAP_PACA=0`，EL0 `APA=API=APA3=0`）【用户态验证】 | **不支持**：【ARM 官方资料确认】（A55/A76 TRM）+ 【实机验证】（`CONFIG_ARM64_PTR_AUTH=y` 且 `TAINT_CPU_OUT_OF_SPEC=0`）；本板 UEFI 直读【尚未确认】 | **阻断原生 `arm64e`**（iPadOS 27 / macOS 27.3）；不影响 `arm64`（iPadOS 17.7.11） |
-| **PACG**（通用指针认证） | 不支持 | 不支持 | 否（`HWCAP_PACG=0`，EL0 `GPA=GPI=GPA3=0`）【用户态验证】 | **不支持**：【ARM 官方资料确认】+ 【实机验证】（`TAINT_CPU_OUT_OF_SPEC=0`）；本板 UEFI 直读【尚未确认】 | 同上，无法生成/校验 `arm64e` 通用签名 |
+| **PACA**（地址指针认证） | 不支持 | 不支持 | 否（`HWCAP_PACA=0`，EL0 `APA=API=APA3=0`）【用户态验证】 | **不支持**：【ARM 官方资料确认】（A55/A76 TRM）+ 【实机验证】（`CONFIG_ARM64_PTR_AUTH=y` 且 `TAINT_CPU_OUT_OF_SPEC=0`）；本板引导核 EL1 已验证，A76 原值待测 | **阻断原生 `arm64e`**（iPadOS 27 / macOS 27.3）；不影响 `arm64`（iPadOS 17.7.11） |
+| **PACG**（通用指针认证） | 不支持 | 不支持 | 否（`HWCAP_PACG=0`，EL0 `GPA=GPI=GPA3=0`）【用户态验证】 | **不支持**：【ARM 官方资料确认】+ 【实机验证】（`TAINT_CPU_OUT_OF_SPEC=0`）；本板引导核 EL1 已验证，A76 原值待测 | 同上，无法生成/校验 `arm64e` 通用签名 |
 | **BTI**（分支目标标识） | 不支持 | 不支持 | 否（`HWCAP2_BTI=0`，EL0 `PFR1.BT=0`）【用户态验证】 | **不支持**：【ARM 官方资料确认】（ARMv8.5 特性）+ 【实机验证】（`CONFIG_ARM64_BTI=y` 且无严格性冲突） | 无阻碍：XNU `arm64` 不要求 BTI（`BTI` 指令在 HINT 空间退化为 NOP） |
 | **4KB 页**（Stage 1 & 2） | 支持 (`TGran4=0x0`, `TGran4_2=0x0`) | 支持 (`TGran4=0x0`, `TGran4_2=0x0`) | **是**（当前运行在 4096 B 页，`AT_PAGESZ=0x1000`）【实机验证】 | **支持**：【实机验证】（当前内核正在使用）+ 【ARM 官方资料确认】（`MMFR0=0x101122`） | **当前主线方案**：匹配 `UniXNU` `arm64` 4 KiB 模式（`CONFIG_XNU_NATIVE_CS_HASH_CACHE=y`） |
-| **16KB 页**（Stage 1 & 2） | 支持 (`TGran16=0x1`, `TGran16_2=0x0`) | 支持 (`TGran16=0x1`, `TGran16_2=0x0`) | 当前内核未选用（编译为 `4K_PAGES`；EL0 `MMFR0` 被 `FTR_HIDDEN` 掩蔽为 `0`）【源码确认】 | **硬件支持**：【ARM 官方资料确认】（A55/A76 TRM `MMFR0=0x101122`）+ 同系参考板 EVB10 【特权级验证】；本板 UEFI 直读【尚未确认】 | **硬件具备 `16 KiB CPU + 4 KiB SMMU` 混合页表潜力**，但 `UniXNU-rk3588-common` 现有参考板均按 4 KiB 验证，切 16 KiB 需额外审计驱动 DMA 页假设 |
-| **64KB 页**（Stage 1 & 2） | 支持 (`TGran64=0x0`, `TGran64_2=0x0`) | 支持 (`TGran64=0x0`, `TGran64_2=0x0`) | 当前内核未选用（EL0 被掩蔽为 `0xf`）【源码确认】 | **硬件支持**：【ARM 官方资料确认】（A55/A76 TRM `MMFR0=0x101122`）；本板 UEFI 直读【尚未确认】 | **不使用**：XNU 仅支持 `ARM_PGSHIFT` 12（4K）或 14（16K），不支持 64K |
+| **16KB 页**（Stage 1 & 2） | 支持 (`TGran16=0x1`, `TGran16_2=0x0`) | 支持 (`TGran16=0x1`, `TGran16_2=0x0`) | 当前内核未选用（编译为 `4K_PAGES`；EL0 `MMFR0` 被 `FTR_HIDDEN` 掩蔽为 `0`）【源码确认】 | **硬件支持**：【ARM 官方资料确认】（A55/A76 TRM `MMFR0=0x101122`）+ 同系参考板 EVB10 【特权级验证】；本板引导核 EL1 已验证，A76 原值待测 | **硬件具备 `16 KiB CPU + 4 KiB SMMU` 混合页表潜力**，但 `UniXNU-rk3588-common` 现有参考板均按 4 KiB 验证，切 16 KiB 需额外审计驱动 DMA 页假设 |
+| **64KB 页**（Stage 1 & 2） | 支持 (`TGran64=0x0`, `TGran64_2=0x0`) | 支持 (`TGran64=0x0`, `TGran64_2=0x0`) | 当前内核未选用（EL0 被掩蔽为 `0xf`）【源码确认】 | **硬件支持**：【ARM 官方资料确认】（A55/A76 TRM `MMFR0=0x101122`）；本板引导核 EL1 已验证，A76 原值待测 | **不使用**：XNU 仅支持 `ARM_PGSHIFT` 12（4K）或 14（16K），不支持 64K |
 | **PAN**（特权访问禁止） | 支持 | 支持 | **是**（内核态已启用，`dmesg: Privileged Access Never`）【实机验证】 | **支持**：【实机验证】（`dmesg`）+ 【ARM 官方资料确认】 | **正向支持**：`UniXNU` 默认开启 `CONFIG_XNU_NATIVE_PAN=y` |
-| **UAO**（用户访问覆盖） | 支持 (`MMFR2.UAO=0x1`) | 支持 (`MMFR2.UAO=0x1`) | 内核具备（ARMv8.2 基础特性，EL0 `FTR_HIDDEN`）【源码确认】 | **支持**：【ARM 官方资料确认】（ARMv8.2-A 必选，A55/A76 TRM）；本板 UEFI 直读【尚未确认】 | 无影响：XNU 不使用 `PSTATE.UAO` |
+| **UAO**（用户访问覆盖） | 支持 (`MMFR2.UAO=0x1`) | 支持 (`MMFR2.UAO=0x1`) | 内核具备（ARMv8.2 基础特性，EL0 `FTR_HIDDEN`）【源码确认】 | **支持**：【ARM 官方资料确认】（ARMv8.2-A 必选，A55/A76 TRM）；本板引导核 EL1 已验证，A76 原值待测 | 无影响：XNU 不使用 `PSTATE.UAO` |
 | **VHE**（虚拟化宿主扩展） | 支持 (`MMFR1.VH=0x1`) | 支持 (`MMFR1.VH=0x1`) | **是**（`dmesg: Virtualization Host Extensions`，KVM VHE 已初始化）【实机验证】 | **支持**：【实机验证】（`dmesg`）+ 【ARM 官方资料确认】 | 固件与从核启动桩（`UniXNUHelper.S` / `rk3588-smp-el2.patch`）须显式关闭 `E2H` 并从 EL2 降级至 EL1 进入 XNU |
 | **LSE**（大系统原子指令） | 支持 (`ISAR0.Atomic=0x2`) | 支持 (`ISAR0.Atomic=0x2`) | **是**（`dmesg: LSE atomic instructions`，`HWCAP_ATOMICS=1`）【实机验证】 | **支持**：【实机验证】（`dmesg` + 用户态 `ISAR0.Atomic=2`）+ 【ARM 官方资料确认】 | 正向兼容：内核、驱动与用户态执行 ARMv8.1 LSE 原子指令不会产生非法指令异常 |

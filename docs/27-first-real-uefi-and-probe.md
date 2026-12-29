@@ -51,7 +51,7 @@
   - `XHCI`（`0xFC000000`、`0xFCD00000`）与两个 `EHCI` 控制器全部启动；
   - `DetectDisplays: HDMI0/DP0 status: Not Found`（未接 HDMI），按补丁逻辑回落为 `1920x1080` GOP；
   - 查明此前 Linux 中 `dev sda` 掉线来源：`UEFI aicsemi Aic MSC 20200203`（USB 无线网卡附带的虚拟大容量存储设备，在 UEFI Shell 映射为 `FS2:`）；
-  - `FvbFindBootDiskDevice: WARNING: Variable store changes will NOT persist!`（链式启动器剔除 `NorFlashDxe` 的预期行为，零写盘）；
+  - `FvbFindBootDiskDevice: WARNING: Variable store changes will NOT persist!` 仅说明变量存储不持久化，无法推断整个启动过程没有磁盘写入。
   - `Ip4Dxe`/`Ip6Dxe`/`Udp4Dxe`/`TcpDxe` 因缺少 RNG 算法触发 `ASSERT` 未启用（不影响本地启动与 Shell）。
 - 【实机验证】**UniXNU 启动菜单与 UEFI Shell**：
   - `UNIXNU: UniXNU 0.1.0 starting as firmware boot option, firmware EDK II rev 0x10000`
@@ -68,13 +68,11 @@
   - `0x8400000 - 0x9400000`（16 MiB）：reserved（OP-TEE 预留槽）
   - `0x9400000 - 0x3EBA6000`（855 MiB）：free
   - `0x3EBA6000 - 0x40000000`（~20 MiB）：boot services code/data（DxeCore 等）
-  - **`0x40000000 - 0xED62D000`（`2,774 MiB`；进菜单前到 `0xEE716000` 为 `2,791 MiB`）**：**最大连续 `< 4 GiB` 空闲区**
+  - 最大连续低地址空闲区从 `0x40000000` 开始，早期最远到 `0xEE716000`（2,791 MiB），菜单阶段到 `0xED62D000`（2,774 MiB），Shell 与探针阶段到 `0xED1E0000`（2,769 MiB）。
   - `0xED62D000 - 0xF0000000`：UEFI 驱动、runtime code/data、ACPI reclaim、GOP 帧缓冲（`0xEDEF0000`）
   - **`0x100000000 - 0x200000000`（`4,096 MiB`）**：**最大连续 `>= 4 GiB` 空闲区**
   - （注：Linux `/memory/reg` 中存在的 `0x2F0000000 - 0x300000000` 256 MiB 未出现在 EDK2 映射表中，因当前固件硬编码 `RAM: 0x00000000 (Size 0x200000000)`。）
-- 【主机验证】使用 `scripts/remote/memmap_model.py` 解析提取的 113 描述符真实 `MEMMAP:`（退出码 `0`）：
-  - `free_mib = 7866`，`largest_free_run_below_limit = 0x40000000`（`2,926,571,520 B` ≈ `2.73 GiB`），**完全可容纳 EVB10 同级的 `2 GiB`（`0x80000000`）低地址窗口，满足 `Rk3588Emmc` ADMA2 32-bit `< 4 GiB` DMA 无 bounce 要求**。
-  - 同时发现一个真实工具小缺陷：含 ANSI 转义前缀（如 `<ESC>[25;:0HMEMMAP:`）的原始日志直接喂给 `memmap_model.py` 或 `parse_serial_log.py` 会因未能识别 header 而报 `descriptor line without header`，后续应先剥离 ANSI 再匹配 `MEMMAP:`。
+- 【主机验证】两份 113 描述符样本分别为 7,867 MiB 和 7,866 MiB 空闲，对应低地址末端 `0xEE716000` 和 `0xEE6FF000`。解析器现已处理 ANSI 和同一行的菜单或 Shell 提示。四份原始日志 15 块全部通过。当前内核 2 GiB 候选窗口可由 32 位物理地址覆盖，未测实际分配或 DMA。见 [复核与复现步骤](28-native-handoff-review.md)。
 
 ## 5. `CatintoshProbe.efi` 特权级（EL1）实机寄存器读数
 
@@ -92,7 +90,7 @@
 | `ID_AA64ISAR1_EL1` | `0x0000000000100001` | `DPB=1`、**`APA=0, API=0, GPA=0, GPI=0`（无 PAC）**、`LRCPC=1` |
 | `ID_AA64ISAR2_EL1` | `0x0000000000000000` | **`APA3=0, GPA3=0`（无 PAC3）** |
 | `ID_AA64MMFR0_EL1` | `0x0000000000101122` | **`PARange=2`（40-bit）**、`ASIDBits=2`（16-bit）、**`TGran16=1, TGran64=0, TGran4=0, TGran*_2=0`**（Stage 1 & 2 均原生支持 4K/16K/64K） |
-| `ID_AA64MMFR1_EL1` | `0x0000000010212122` | `HAFDBS=2`、`VMIDBits=2`（16-bit）、**`VH=1`（VHE）**、`HPDS=2`、`LO=1`、**`PAN=2`**、`SpecSEI=1` |
+| `ID_AA64MMFR1_EL1` | `0x0000000010212122` | `HAFDBS=2`、`VMIDBits=2`（16-bit）、**`VH=1`（VHE）**、`HPDS=2`、`LO=1`、**`PAN=2`**、[`SpecSEI=0`、`XNX=1`](https://github.com/gregkh/linux/blob/v6.1.118/arch/arm64/tools/sysreg) |
 | `ID_AA64MMFR2_EL1` | `0x0000000000001011` | **`CnP=1`**、**`UAO=1`**、**`VARange=0`（48-bit）**、`IESB=1` |
 | `ID_AA64DFR0_EL1` | `0x0000000010305408` | 调试/PMU 寄存器规格 |
 | `CTR_EL0` | **`0x0000000084448004`** | `DIC=0`、**`IDC=0`（与 Linux EL0 `0x94448004` 存在 bit 28 差异，待核查！）**、`CWG/ERG/DminLine/IminLine=4`（64 B）、`L1Ip=2`（VIPT） |
@@ -102,11 +100,10 @@
 | `TCR_EL1` | `0x0000000280803518` | UEFI 当前转换控制位 |
 
 - **重要新发现**：【特权级验证 vs 用户态验证】`CatintoshProbe.efi` 在 EL1 读到的 `CTR_EL0 = 0x84448004`（bit 28 `IDC=0`），而此前 Linux EL0 读到 `0x94448004`（bit 28 `IDC=1`）。在确认该差异原因前，XNU 侧代码维护不应假设 `IDC=1`，应继续确保 `DC CVAU` 与 `IC IVAU` 成对执行。
-- 本次 `CatintoshProbe.efi` 仅读取引导核（物理核 0 Cortex-A55 `r2p0`），Cortex-A76 大核（`CPU4–7`）的原始 EL1/EL2 寄存器尚未在 UEFI 多核下直读；结合 [docs/15](file:///e:/workspace/LubanCat-XNU/docs/15-arm64-cpu-feature-audit.md) 的 `TAINT_CPU_OUT_OF_SPEC=0` 与官方 TRM，`arm64e` 物理不可行、`iPadOS 17.7.11`（`arm64`，4 KiB 页）无 CPU/MMU 阻碍的结论正式得到本板特权级实测印证。
+- 本次 `CatintoshProbe.efi` 仅读取引导核（物理核 0 Cortex-A55 `r2p0`），Cortex-A76 大核（`CPU4–7`）尚未直读。结合 [docs/15](15-arm64-cpu-feature-audit.md)，继续普通 `arm64`、4 KiB 页路线。上述寄存器不能单独证明目标系统可启动。
 
 ## 6. 下一步
 
-1. 核查 `CTR_EL0` `0x84448004`（UEFI EL1）vs `0x94448004`（Linux EL0）bit 28 差异原因，并确认是否影响 XNU / Mesa 缓存维护。
-2. 修复 `scripts/remote/memmap_model.py` 与 `parse_serial_log.py` 在含 ANSI 前缀 `MEMMAP:` 行上的解析容错，并加入回归测试。
-3. 修复 `boot-std.scr` 对本板 U-Boot `fdtcontroladdr` 为空的回落逻辑；同时继续纯软件任务：统一组件版本 pin、固化无 `sudo` 完整 XNU 链接脚本，并评估**基于实测 `MEMMAP:`（`< 4 GiB` `0x40000000..0xED62D000`）的最小 native XNU（`XNU_CRYPTO_BOOTSTRAP=source`、`mockfs`）启动打包方案**。
-4. 若结束本次上板测试，在 UEFI Shell 执行 `reset` 即可安全回到原 Ubuntu。
+1. 按 [docs/28](28-native-handoff-review.md) 核对源码提供者、Image4/AMFI 初始化和看门狗交接。统一组件锁定，复现无 sudo 完整链接。
+2. `fdtcontroladdr` 为空时不可自动套用此前的动态地址。自动启动逻辑仍待验证。
+3. 下次获准运行更新版探针时读取 `CLIDR_EL1`。现有 4 份备份未覆盖完整 eMMC 用户区。

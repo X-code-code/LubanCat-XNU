@@ -5,6 +5,8 @@
 
 ## 1. `src/uefi_probe.c` 只读性审计
 
+【主机验证】以下记录对应首次上板的旧版。`0d9b4ac` 新增 `CLIDR_EL1` 后，EL1 模拟 19 项，EL2 模拟 22 项。新增输入尚未在板上采集。新解析器已直接回放含 ANSI、Shell 提示和倒计时文字的日志，见 [docs/28](28-native-handoff-review.md)。
+
 - 【源码确认】探针只用固件 `SystemTable` 的 `console_out` 调用 `OutputString` 输出文本，并读取架构识别/状态寄存器：
   - 固定寄存器：`CurrentEL`、`MPIDR_EL1`、`MIDR_EL1`、`REVIDR_EL1`、`ID_AA64PFR0_EL1`、`ID_AA64PFR1_EL1`、`ID_AA64ISAR0_EL1`、`ID_AA64ISAR1_EL1`、`ID_AA64ISAR2_EL1`（用编码 `S3_0_C0_C6_2`）、`ID_AA64MMFR0_EL1`、`ID_AA64MMFR1_EL1`、`ID_AA64MMFR2_EL1`、`ID_AA64DFR0_EL1`、`CTR_EL0`、`DCZID_EL0`、`CNTFRQ_EL0`、`SCTLR_EL1`、`TCR_EL1`；
   - **仅在 `CurrentEL >> 2 == 2`（EL2）时**追加读取 `HCR_EL2`、`SCTLR_EL2`、`TCR_EL2`；
