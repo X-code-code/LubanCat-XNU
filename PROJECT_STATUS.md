@@ -1,5 +1,12 @@
 # 项目状态
 
+## 2026-12-29 Run #12（`r13c-smp`）：LubanCat-4 V1 全部 8/8 核 SMP 实机上线
+
+- 【实机验证】复用 `r13b` 内核（未重编），仅更新 `unixnu.toml`（`33fe7131…4efe`，移除 `cpus=1`，设 `sheng-smp=1 armcpu-self-ipi=1 armcpu-mmio-sgi=0 cat-wdt-kick=45`；旧 `unixnu-r13b-v2.toml` 已备份至板端 `~/cat-backup-r13a/`）。完整日志 `logs/uart-r13c-smp-20261229-214030-984.log`（`462,292` B，`6,578` 行，`bc63b5dd…87e9`）：
+  - **全部 8/8 物理核心上线**：引导核 `cpu 4`（`0x000` A55）+ 7 个从核 `smpWatch` 全部 `running`（A76：`cpu 0/1` `1812 MHz`、`cpu 2/3` `1820 MHz`；A55：`cpu 5/6/7` `1851 MHz`）；日志出现 `[0]ml_processor_register>... cpu_number 5`，证实跨核调度已生效。
+  - **稳定运行**：`cat-wdt` `9/9` 喂狗（`45 s`）、`IOMobileFramebufferLegacy` `stage 10`（2 个 user client、5 次调用）、`MAIN:[0x040E] enable_usb`（`11:55:07.0334-GMT`，较单核早约 `1 s`），全程无 panic，于 `t=141 s` 预期 DW WDT 复位。详见 [docs/44](docs/44-r13c-8core-smp-live-verification.md)。
+- 【尚未确认】当前 8 核均报告 `cluster_id 0` / `type 0`（未启 `sched-slowcpus=240` 与 `Rk3588Dvfs`）；GPU（Mali-G610）未接入、NPU 无 XNU 驱动；面板目视确认仍待现场进行。
+
 ## 2026-12-29 `r13` 三轮实机突破：受限 DW WDT 保活（150 s/60 s）、`IOMobileFramebufferLegacy` 上线与支撑项审计
 
 - 【实机验证】完成 Run #9–#11 实机 `COM7` 串口验证（详见 [docs/43](docs/43-r13-wdt-keeper-display-and-storage-plan.md)，未改 `boot.scr`/GPT/分区/原版 `uefi-launcher.img`，未推送 GitHub；板端 `~/cat-backup-r13a/` 已备份 `r13a`）：

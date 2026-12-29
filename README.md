@@ -2,7 +2,7 @@
 
 在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。
 
-**【实机验证】LubanCat-4 V1 已完成 11 轮原生 XNU 23.6.0 实机推进：Run #10/#11 在 `uefi-launcher-dsi0.img`（`MIPI0` `1024×600@60Hz` GOP `0xEE480000`）下实证独立受限 DW WDT 保活器（`150 s` 与 `60 s` 到期停喂后精确触发 `89.5 s` 硬件复位，无 panic、无 `AMFI: No PMGR?`）；Run #11 注册上线 `IOMobileFramebufferLegacy`（`stage 10`、`IOSurface kext 0 found 1`），`restored_external[6]` 打开 2 个 `IOMobileFramebufferUserClient` 实例，`unable to get display list/framebuffer` 消失（见 [docs/43](docs/43-r13-wdt-keeper-display-and-storage-plan.md)）。** 下一步推进 `cat-timer-irq=1`/`sheng-smp=1`、非破坏 eMMC 根盘方案、`GT911` V1 触控与 `Rk3588Xhci` HID。板级草稿不可直接烧录。
+**【实机验证】LubanCat-4 V1 已完成 12 轮原生 XNU 23.6.0 实机推进：Run #12（`r13c-smp`）复用 `r13b` 内核一次性拉起全部 **8/8 物理核（4×A76 + 4×A55）**并跨核调度至 `restored_external[6]`（`enable_usb`），同时保留 `cat-wdt-kick=45`（`t=141 s` 预期复位）与 `IOMobileFramebufferLegacy` `stage 10`（见 [docs/44](docs/44-r13c-8core-smp-live-verification.md)）。** GPU（Mali-G610）待后续接入 `Ken-u/Mali`（需核实 V1 供电轨），NPU 无现成 XNU 驱动。板级草稿不可直接烧录。
 
 ## 快速入口
 
@@ -57,6 +57,7 @@
 - [41 `r11` 整晚闭环：苹果标与显示机制审计、真实 `21H461` IPSW/TrustCache/RAMDisk 载荷及支撑项审阅](docs/41-r11-overnight-ramroot-display-audit.md)
 - [42 `r11`/`r12` 四轮实机突破：DSI0 GOP、真实 TrustCache、APFS 挂载与 `launchd`/`restored_external` 用户态启动](docs/42-r11-r12-dsi0-trustcache-apfs-launchd.md)
 - [43 `r13` 实机验证：受限 DW 看门狗保活、`IOMobileFramebufferLegacy` 上线及存储/触控/多核路线审计](docs/43-r13-wdt-keeper-display-and-storage-plan.md)
+- [44 Run #12（`r13c-smp`）：LubanCat-4 V1 全部 8 核 SMP 实机上线验证](docs/44-r13c-8core-smp-live-verification.md)
 
 ## 约束提醒
 
