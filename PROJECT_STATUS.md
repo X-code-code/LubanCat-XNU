@@ -1,5 +1,10 @@
 # 项目状态
 
+## 2026-12-29 PACA、PACG、BTI 自测
+
+- 【实机验证】Linux 6.1.118 下，CPU 0–7 逐核绑定后执行用户态 MRS 查询。MIDR 与各核 sysfs 一致，AES 阳性对照通过。Linux 提供的 APA、API、GPA、GPI、APA3、GPA3、BT 均为 0，和 getauxval 结果一致。当前 Linux 用户态不可用这三项能力。记录见[勘测报告](docs/14-board-baseline.md)，脚本和原始输出仅在本机 `output/cpuid-20261229-093042/`。
+- 【尚未确认】Linux 可对用户态寄存器读数做系统级汇总和过滤。未在 EL1/EL2 直接读取每核原始值，未执行认证或分支强制行为测试。保留普通 arm64 路线。本次只在内存中执行查询，无需重启，未改板上配置。
+
 ## 2026-12-29 首次 Ubuntu 实机勘测
 
 - 【实机验证】按用户通知通过开发板 SSH 别名只读采集。运行树和启动配置均指向 LubanCat-4 V1。当前 Linux 使用 4 KiB 页，不公布 PACA/PACG/BTI。调试输出走 UART2 M0、1,500,000 波特，显示为 DSI0 1024×600p60，HDMI 未连接，Panthor 识别 Mali-G610。详见 [首次只读勘测](docs/14-board-baseline.md)。

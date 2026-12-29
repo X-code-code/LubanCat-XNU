@@ -39,7 +39,15 @@ EVB10 的 `userdata` 整段位于现有 Ubuntu 根分区内。**8.015 MiB 代表
 
 【实机验证】8 核在线，CPU 0–3 为 A55，4–7 为 A76。Linux 频率策略对 0–3、4–5、6–7 三组给出的上限分别为 1.8、2.352、2.256 GHz。内核使用 4 KiB 页，编译配置启用了指针认证和 BTI 支持。`getauxval` 返回 `AT_HWCAP=0x119fff`、`AT_HWCAP2=0`，未公布 PACA、PACG 或 BTI。`/proc/cpuinfo` 与之相符。
 
-【当前受阻】尚无证据表明满足 UniXNU macOS arm64e 的 PAC 前提，继续普通 arm64 路线。CPU 标识目录仅公开 MIDR 和 REVIDR，未取得各核 ISAR1、ISAR2、MMFR0 和 PFR1。不能据当前页大小断言硬件缺少 16 KiB 粒度。
+【实机验证】2026-12-29 补测。确认 `HWCAP_CPUID` 后，将测试进程依次绑定到 CPU 0–7，通过用户态 MRS 读取 Linux 暴露的标识寄存器。每次核对实际 CPU 编号和 MIDR，0–3 为 Cortex-A55，4–7 为 Cortex-A76。AES 阳性对照与 HWCAP 一致。字段位置取自当前内核的 arm64 头文件，自测记录为本地 `cpuid.txt`。
+
+| 能力 | 字段 | 8 次查询结果 |
+|---|---|---|
+| PACA，地址指针认证 | ISAR1.APA、API 和 ISAR2.APA3 | 全 0 |
+| PACG，通用指针认证 | ISAR1.GPA、GPI 和 ISAR2.GPA3 | 全 0 |
+| BTI，分支目标标识 | PFR1.BT | 全 0 |
+
+【当前受阻】本板当前 Linux 用户态没有上述能力，继续普通 arm64 路线。Linux 可以对 EL0 可见的寄存器做汇总和过滤，绑核不能替代在 EL1/EL2 直接读取原始值。未测试认证或分支强制行为。也不能据当前页大小断言硬件缺少 16 KiB 粒度。
 
 【实机验证】运行树 `/memory/reg` 按 64 位基址和长度解码，忽略零长度项，与内核早期内存日志相符。
 
