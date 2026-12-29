@@ -1,5 +1,15 @@
 # 项目状态
 
+## 2026-12-29 `r10` 首次实机启动（原版 corecrypto 69 ms + AppleImage4 加载）与 OS-ADT 修复
+
+- 【实机验证】按用户批准将 `r10` 候选载荷（`51,007,488` B `kernel.macho` `01e51df2…36ab` + `kernel.macho.adt` `2f91e7aa…1734` + `unixnu.toml` `7dc46cf7…e752`）部署至板端 `/boot/firmware/EFI/UniXNU/`，`orig-242` 242/242 与 `SHA256SUMS` 3/3 全部通过、`TOTAL=247`；捕获 `logs/uart-xnu-diag-20261229-171911-449.log`（`422,289` B）：
+  - `DarwinBoot` 实机分配与主机模型一致：`va=0xFFFFFFF00427C000 pa=0x4027C000 args=0x442A0000 entry=0x434145B8 owned=0x80000000`；`KernelCache UUID: 99EE66BB3B1EC962CE0D71B8144C5FBA`、`Kernel UUID: 8064089A-D747-39AD-8AE5-9F633A266F25`。
+  - **原版 Apple `com.apple.kec.corecrypto` 通过全部 19 项 `FIPSPOST_KEXT` v14.0 自检（`69 ms`，快于 `r9` 纯 C 版 `217 ms`）**。
+  - **原版 Apple `com.apple.security.AppleImage4`（`Darwin Image4 Validator Version 6.3.0`）加载并执行 `mpo_policy_init`、注册 `AppleImage4 hooks`**，打印 `magazine[pdmg..c1ep]: failed to read nonce slot data: 2`，在 `trust_cache_init` 前停于 `panic(cpu 0 caller 0xfffffff004a982d4): panic: non-sensical crypto hash method: `，`t=27s` 自动重启回原 Ubuntu（SSH 在线）。
+- 【主机验证 / 源码确认】根因为 `build_diag_payload.py` 此前未合并 `ipados-17.7.11-21H461/profile.toml` 的 `[adt]` 表，缺失 `/chosen/crypto-hash-method="sha2-384"` 与 `AMFI` 所需 `/chosen/amfi-only-platform-code=1`、`certificate-*`、`/device-tree/model="iPad7,1"` 等字段。已为 [build_diag_payload.py](scripts/remote/build_diag_payload.py) 增加 `--merge-os-adt` / `--require-os-adt` 及 [test_diag_payload.py](tests/test_diag_payload.py) 回归测试（保持 `board/lubancat4/board.toml` 草稿不变）。
+- 【主机验证】生成并验收 `r10-adt` 载荷（Git 忽略目录 `output/diag-payload-r10-adt-20261229/`）：`kernel.macho` SHA-256 不变，`kernel.macho.adt` `13,696` B（`3edbbf3e…9f35`，`22` 节点），`unixnu.toml` `831` B（`afbf0c83…649b`）；通过上游 DarwinBoot C 测试台（29 项拒绝用例）与 15/15 `MEMMAP` 回放（`[0x4027c000, 0xc027c000)`）及本地 `--verify-only --require-os-adt`。详见[docs/38](docs/38-r10-first-prelinked-boot-and-os-adt.md)。
+- 【尚未确认】`r10-adt` 尚未上板部署，需用户单独批准替换 `.adt` 与 `unixnu.toml` 后进行第 4 次单核采集，核验是否推进至 `AMFI`、`trust_cache_init` 与 `OSKextRemoveKextBootstrap`。
+
 ## 2026-12-29 第 10 轮收尾：真实 21H461 预链接验收、`r10` 候选载荷与 `docs/37` 核对
 
 - 【主机验证】收尾 Codex 中断的第 10 轮复核（未操作开发板、未下载 6.8 GB 整包、未推送 GitHub）：获准分段读取的 `21H461` arm64 `kernelcache.decompressed`（`46,415,872` B，SHA-256 `f18b4df8…969de7`）通过修正后的 `prelink_inputs.py`（`input_ready`）、`audit_r2_prelinked.py`（`10/10`）与 `analyze_prelink.py`（`9/9`，`real_prelink_executed=true`），修复 `tests/test_r10_prelink.py` 3 处旧版本号硬编码；内存重算候选与 `experiments/r10-review/upstream/kernel/kernel.macho` 一致（`51,007,488` B，SHA-256 `01e51df2…36ab`），`69,294` 条指针绑定逐条回读通过，`early_security_init`（`AppleMobileFileIntegrity` `0xfffffff005ab4ae0 -> 0xfffffff004ab4ae0`）、`AppleImage4`/`AMFI`/`corecrypto` 4 条注册/加密绑定全部到位。

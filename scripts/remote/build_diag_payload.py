@@ -396,6 +396,7 @@ def verify_adt_file(
     dram_size: int = DEFAULT_DRAM_SIZE,
     owned_window: int = DEFAULT_OWNED_WINDOW,
     expect_trustcache: bool = False,
+    require_os_adt: bool = False,
 ) -> dict:
     """独立回读最终落盘的 kernel.macho.adt 并核实全部关键节点与安全约束（不输出种子）。"""
     checks = load_board_checks()
@@ -500,6 +501,47 @@ def verify_adt_file(
     model = product.get('model', b'').rstrip(b'\0').decode('ascii', 'replace')
     if model != 'embedfire,rk3588s-lubancat-4':
         raise PayloadError(f'unexpected ADT /product/model: {model!r}')
+    crypto_hash = (
+        chosen['crypto-hash-method'].rstrip(b'\0').decode('ascii', 'replace')
+        if 'crypto-hash-method' in chosen else None
+    )
+    os_env = (
+        chosen['osenvironment'].rstrip(b'\0').decode('ascii', 'replace')
+        if 'osenvironment' in chosen else None
+    )
+    amfi_platform_only = (
+        struct.unpack('<I', chosen['amfi-only-platform-code'])[0]
+        if 'amfi-only-platform-code' in chosen and len(chosen['amfi-only-platform-code']) == 4
+        else None
+    )
+    root_node = nodes.get('/device-tree', {})
+    root_model = (
+        root_node['model'].rstrip(b'\0').decode('ascii', 'replace')
+        if 'model' in root_node else None
+    )
+    if require_os_adt:
+        if chosen.get('crypto-hash-method') != b'sha2-384\0':
+            raise PayloadError(
+                f'ADT /chosen/crypto-hash-method must be NUL-terminated sha2-384 (got {crypto_hash!r})'
+            )
+        if chosen.get('osenvironment') != b'main\0':
+            raise PayloadError(f'ADT /chosen/osenvironment must be main (got {os_env!r})')
+        if chosen.get('amfi-only-platform-code') != struct.pack('<I', 1):
+            raise PayloadError(
+                f'ADT /chosen/amfi-only-platform-code must be u32(1) (got {amfi_platform_only!r})'
+            )
+        for prop, expected_val in (
+            ('certificate-production-status', 0),
+            ('effective-production-status-ap', 0),
+            ('certificate-security-mode', 1),
+            ('effective-security-mode-sep', 1),
+        ):
+            if chosen.get(prop) != struct.pack('<I', expected_val):
+                raise PayloadError(f'ADT /chosen/{prop} must be u32({expected_val})')
+        if defaults.get('kern.maxvnodes') != struct.pack('<I', 66560):
+            raise PayloadError('ADT /defaults/kern.maxvnodes must be u32(66560)')
+        if root_node.get('model') != b'iPad7,1\0':
+            raise PayloadError(f'ADT /device-tree/model must be iPad7,1 (got {root_model!r})')
     return {
         'bytes': len(blob),
         'sha256': sha256_file(adt_path),
@@ -534,6 +576,11 @@ def verify_adt_file(
         'defaults': {'sleep-disabled': 1, 'vmm-present': 1},
         'options_props': sorted(nodes['/device-tree/options'].keys()),
         'product_model': model,
+        'root_model': root_model,
+        'crypto_hash_method': crypto_hash,
+        'osenvironment': os_env,
+        'amfi_only_platform_code': amfi_platform_only,
+        'os_adt_verified': require_os_adt,
     }
 
 
@@ -588,6 +635,7 @@ def verify_payload_dir(
     dram_size: int = DEFAULT_DRAM_SIZE,
     owned_window: int = DEFAULT_OWNED_WINDOW,
     require_single_core: bool = True,
+    require_os_adt: bool = False,
 ) -> dict:
     """对最终生成的 payload 目录进行独立回读核验（校验有无 TrustCache 附件与 ADT 占位一致）。"""
     payload_dir = Path(payload_dir)
@@ -631,6 +679,7 @@ def verify_payload_dir(
         dram_size=dram_size,
         owned_window=owned_window,
         expect_trustcache=has_trustcache,
+        require_os_adt=require_os_adt,
     )
     sums_info = verify_sha256sums(payload_dir)
     tc_info['adt_placeholder_present'] = adt_info['trustcache_placeholder_present']
@@ -652,6 +701,7 @@ def generate_staging_adt(
     dram_base: int,
     dram_size: int,
     owned_window: int,
+    merge_os_adt: bool = False,
 ) -> bytes:
     """在不改动仓库文件的前提下编译临时单段 DRAM DTS 并调用 UniXNU 生成 ADT。"""
     if not 0x10000000 <= owned_window <= 0x400000000 or owned_window % 0x200000:
@@ -663,10 +713,21 @@ def generate_staging_adt(
     sys.path.insert(0, str(deps / 'UniXNU/scripts'))
     try:
         from unixnu.devicetree import generate
+        from unixnu.profiles import merge as profile_merge
     finally:
         sys.path.pop(0)
     # Use a shallow copy dict for temporary ADT generation only.
     temp_config = dict(config)
+    if merge_os_adt:
+        os_name = config['board']['os_profile']
+        os_profile_path = deps / 'UniXNU/profiles/os' / os_name / 'profile.toml'
+        if not os_profile_path.is_file():
+            raise PayloadError(f'OS profile not found for --merge-os-adt: {os_profile_path}')
+        os_profile = tomllib.loads(os_profile_path.read_text(encoding='utf-8'))
+        os_adt = os_profile.get('adt') or {}
+        if not os_adt:
+            raise PayloadError(f'OS profile {os_name} contains no [adt] section')
+        temp_config['adt'] = profile_merge(os_adt, config.get('adt', {}))
     temp_payload = dict(config['payload'])
     temp_payload['dram_size'] = hex(dram_size)
     temp_payload['adt'] = {'owned_memory_size': hex(owned_window)}
@@ -747,11 +808,14 @@ def build_payload(
     fat_size_mib: int = 64,
     fat_label: str = 'LBC4DIAG',
     require_single_core: bool = True,
+    merge_os_adt: bool = False,
 ) -> dict:
     validate_board_draft()
     validate_cmdline(cmdline, require_single_core=require_single_core)
     source_kernel_info = parse_macho_arm64(kernel_path)
-    adt_blob = generate_staging_adt(cat_root, dram_base, dram_size, owned_window)
+    adt_blob = generate_staging_adt(
+        cat_root, dram_base, dram_size, owned_window, merge_os_adt=merge_os_adt
+    )
     toml_text = render_unixnu_toml(cmdline, title=title, confirm=confirm, include_tools=include_tools)
     check_toml_c_subset(toml_text)
 
@@ -777,6 +841,7 @@ def build_payload(
         dram_size=dram_size,
         owned_window=owned_window,
         require_single_core=require_single_core,
+        require_os_adt=merge_os_adt,
     )
     if verification['kernel']['sha256'] != source_kernel_info['sha256']:
         raise PayloadError('copied kernel.macho SHA-256 differs from source kernel')
@@ -829,6 +894,10 @@ def main():
     parser.add_argument('--no-tools', action='store_true', help='省略 Tools 菜单项')
     parser.add_argument('--kernel-role', choices=['prelinked-host-only', 'source-diag', 'prelinked-diag'],
                         default='prelinked-host-only')
+    parser.add_argument('--merge-os-adt', action='store_true',
+                        help='合并锁定 OS profile 的 [adt] 字段（含 crypto-hash-method 与 amfi-only-platform-code）')
+    parser.add_argument('--require-os-adt', action='store_true',
+                        help='--verify-only 时强制校验 OS profile [adt] 字段')
     parser.add_argument('--fat-image', action='store_true', help='额外生成离线 FAT 镜像文件')
     parser.add_argument('--fat-size-mib', type=int, default=64)
     parser.add_argument('--fat-label', default='LBC4DIAG')
@@ -842,6 +911,7 @@ def main():
                 dram_base=args.dram_base,
                 dram_size=args.dram_size,
                 owned_window=args.owned_memory_size,
+                require_os_adt=args.require_os_adt,
             )
             if args.json_out:
                 args.json_out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
@@ -869,6 +939,7 @@ def main():
             make_fat_image=args.fat_image,
             fat_size_mib=args.fat_size_mib,
             fat_label=args.fat_label,
+            merge_os_adt=args.merge_os_adt,
         )
     except (PayloadError, OSError, subprocess.CalledProcessError, ValueError) as error:
         print(f'FAIL diag payload: {error}', file=sys.stderr)

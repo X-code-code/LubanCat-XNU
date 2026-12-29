@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+- 完成第三次 LubanCat-4 V1 实机验证（`r10` 预链接候选 `51,007,488` B，日志 `422,289` B）：原版 Apple `com.apple.kec.corecrypto` 通过全部 19 项 FIPSPOST 自检（`69 ms`），原版 `AppleImage4`（v6.3.0）加载并注册 hooks，因未合并 OS profile `[adt]` 缺失 `/chosen/crypto-hash-method` 而 panic；已给 `build_diag_payload.py` 增加 `--merge-os-adt` / `--require-os-adt` 并完成 `r10-adt` 载荷（`13,696` B `.adt`）DarwinBoot C 主机验收，见 [docs/38](docs/38-r10-first-prelinked-boot-and-os-adt.md)。
 - 完成第 10 轮 `21H461` 预链接收尾与 `r10` 候选载荷主机验收：修正离线预检/分析工具对原版 `LC_SOURCE_VERSION`（`10063.142.1.703.8`）与内嵌 `MH_KEXT_BUNDLE` 段映射的处理及 `test_r10_prelink.py` 断言；基于获准分段读取的原版 `kernelcache.decompressed`（`f18b4df8…969de7`）复核 `51,007,488` B 候选内核（`01e51df2…36ab`）、`69,294` 条绑定、4 条注册/加密绑定与 `SoftwareAES` 22/22 滑移归属，通过上游 DarwinBoot C 测试与 15/15 实机 `MEMMAP` 回放（候选 `[0x4027c000, 0xc027c000)`）。见 [docs/36](docs/36-r10-offline-prelink.md)。
 - 补齐单核诊断分层、TrustCache 附件与 `/chosen/memory-map/TrustCache` 16 B 全零占位一致性校验，核对 `ArmCpu.cpp` 虚拟定时器 PPI 27 与 `pe_identify_machine.c` 提前返回逻辑，并顺延为 [docs/37](docs/37-single-core-diagnostics-and-timer-observation.md)。
 - 第二次 LubanCat-4 V1 实机验证（`r9` 封装版 `source` 内核 + `kt_fixed_zones=120`，日志 `421,360` B）：成功跨过 `kalloc.c:1779`，依次走通阶段 `4`–`16`（含 `PE_init_iokit`/`IONVRAM`），**全部 19 项 `FIPSPOST_KEXT` v14.0 自检在 RK3588S 实机 `PASSED`（217 ms）**，最终精确停于 `r9` 静态审计预测的 `panic: image4 interface not available @kern_trustcache.c:472` 并打印完整 Paniclog v14 后自动重启回原 Ubuntu。

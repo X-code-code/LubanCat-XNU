@@ -48,6 +48,8 @@ def make_synthetic_adt(
     seed: bytes | None = None,
     extra_chosen: tuple[tuple[str, bytes], ...] = (),
     extra_memmap: tuple[tuple[str, bytes], ...] = (),
+    extra_defaults: tuple[tuple[str, bytes], ...] = (),
+    root_model: bytes | None = None,
     psci_method: bytes = b'smc\0',
     stride: int = 0x20000,
     tb_hz: int = 24000000,
@@ -100,11 +102,15 @@ def make_synthetic_adt(
         ('name', b'defaults\0'),
         ('sleep-disabled', struct.pack('<I', 1)),
         ('vmm-present', struct.pack('<I', 1)),
+        *extra_defaults,
     ])
     options = encode_adt_node([('name', b'options\0')])
     product = encode_adt_node([('name', b'product\0'), ('model', b'embedfire,rk3588s-lubancat-4\0')])
+    root_props = [('name', b'device-tree\0')]
+    if root_model is not None:
+        root_props.append(('model', root_model))
     return encode_adt_node(
-        [('name', b'device-tree\0')],
+        root_props,
         [chosen, cpus, psci, arm_io, defaults, options, product],
     )
 
@@ -300,6 +306,53 @@ class DiagPayloadTests(unittest.TestCase):
             with self.subTest(tc_pa=hex(tc_pa), tc_size=tc_size, used=hex(used)), \
                     self.assertRaises(ValueError):
                 vmod.validate_trustcache_layout(0x41004000, 0x4227C000, 12844, tc_pa, tc_size, used)
+
+    def test_os_adt_required_fields_verification(self):
+        good_chosen = (
+            ('osenvironment', b'main\0'),
+            ('crypto-hash-method', b'sha2-384\0'),
+            ('certificate-production-status', struct.pack('<I', 0)),
+            ('effective-production-status-ap', struct.pack('<I', 0)),
+            ('certificate-security-mode', struct.pack('<I', 1)),
+            ('effective-security-mode-sep', struct.pack('<I', 1)),
+            ('amfi-only-platform-code', struct.pack('<I', 1)),
+        )
+        good_defaults = (('kern.maxvnodes', struct.pack('<I', 66560)),)
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp) / 'payload-esp'
+            (pdir / 'EFI/UniXNU/Payloads').mkdir(parents=True)
+            (pdir / MOD.PAYLOAD_REL_KERNEL).write_bytes(make_synthetic_kernel())
+            (pdir / MOD.PAYLOAD_REL_TOML).write_text(
+                MOD.render_unixnu_toml(MOD.DEFAULT_CMDLINE), encoding='utf-8', newline='\n'
+            )
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                make_synthetic_adt(
+                    extra_chosen=good_chosen,
+                    extra_defaults=good_defaults,
+                    root_model=b'iPad7,1\0',
+                )
+            )
+            MOD.write_sha256sums(pdir)
+            ok = MOD.verify_payload_dir(pdir, expected_cmdline=MOD.DEFAULT_CMDLINE, require_os_adt=True)
+            self.assertEqual(ok['adt']['crypto_hash_method'], 'sha2-384')
+            self.assertEqual(ok['adt']['osenvironment'], 'main')
+            self.assertEqual(ok['adt']['amfi_only_platform_code'], 1)
+            self.assertEqual(ok['adt']['root_model'], 'iPad7,1')
+            self.assertTrue(ok['adt']['os_adt_verified'])
+
+            # Missing crypto-hash-method / amfi-only-platform-code rejected under require_os_adt=True.
+            for drop_key in ('crypto-hash-method', 'amfi-only-platform-code', 'osenvironment'):
+                bad_chosen = tuple(item for item in good_chosen if item[0] != drop_key)
+                (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                    make_synthetic_adt(
+                        extra_chosen=bad_chosen,
+                        extra_defaults=good_defaults,
+                        root_model=b'iPad7,1\0',
+                    )
+                )
+                MOD.write_sha256sums(pdir)
+                with self.subTest(dropped=drop_key), self.assertRaises(MOD.PayloadError):
+                    MOD.verify_payload_dir(pdir, expected_cmdline=MOD.DEFAULT_CMDLINE, require_os_adt=True)
 
 
 if __name__ == '__main__':
