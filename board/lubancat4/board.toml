@@ -24,8 +24,6 @@ patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches
 archives = [
   # 无 eMMC 驱动时对 SoC root-trust 钩子的弱“拒绝”定义，见 package/LinkStubs.c。
   "build-link-stubs.py",
-  # CONFIG_XNU_SOURCE_MOCKFS=y 所需的最小只读根文件系统 fixture。
-  "build-mockfs-fixture.py",
   "build-libpthread-kernel.py",
   "build-corecrypto-14.py",
   "build-corecrypto-14.py --namespace",

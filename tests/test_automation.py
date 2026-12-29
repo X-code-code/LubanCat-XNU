@@ -100,13 +100,14 @@ class ResourceChecks(unittest.TestCase):
 
 
 class BoardLinkInputs(unittest.TestCase):
-    def test_link_stubs_and_mockfs_archive_plan(self):
+    def test_link_stubs_and_nomockfs_archive_plan(self):
         import tomllib
         board = tomllib.loads((ROOT / 'board/lubancat4/board.toml').read_text())
         archives = board['kernel']['archives']
-        self.assertEqual(archives[:3], ['build-link-stubs.py', 'build-mockfs-fixture.py',
-                                        'build-libpthread-kernel.py'])
+        self.assertEqual(archives[:2], ['build-link-stubs.py', 'build-libpthread-kernel.py'])
+        self.assertNotIn('build-mockfs-fixture.py', archives)
         config = (ROOT / 'board/lubancat4/configs/lubancat4_defconfig').read_text()
+        self.assertIn('CONFIG_XNU_SOURCE_MOCKFS=n', config)
         self.assertIn('libLinkStubs.a', config)
         self.assertIn('{tree}/build/link-stubs/libLinkStubs.a', config)
         source = (ROOT / 'board/lubancat4/package/LinkStubs.c').read_text()

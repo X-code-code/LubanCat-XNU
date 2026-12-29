@@ -1,5 +1,16 @@
 # 项目状态
 
+## 2026-12-29 `r13` 三轮实机突破：受限 DW WDT 保活（150 s/60 s）、`IOMobileFramebufferLegacy` 上线与支撑项审计
+
+- 【实机验证】完成 Run #9–#11 实机 `COM7` 串口验证（详见 [docs/43](docs/43-r13-wdt-keeper-display-and-storage-plan.md)，未改 `boot.scr`/GPT/分区/原版 `uefi-launcher.img`，未推送 GitHub；板端 `~/cat-backup-r13a/` 已备份 `r13a`）：
+  - **Run #9（`r13a-wdt-vc`）**：`kernel-r13a.macho`（`51,036,160` B，`a7c0043d…674`）定位 `cat-wdt-kick` 未运行根因为 `bsd_init.c:1053` 对 `rd=md0` 跳过 `native_emmc_root_trusted()`，于 `~93 s` 复位。
+  - **Run #10（`r13b-display`）**：在隔离树 `experiments/r13b-display` 的 `bsd_autoconf()` 无条件调用 `cat_wdt_keeper_start_once()`，补齐 7 个弱桩编译 `kernel-r13b.macho`（`51,175,424` B，`3bd688d7…110d`，`UNDEF=0`，`193/193` `IOMobileFramebufferLegacy` 绑定字节匹配，DarwinBoot C 与 `15/15` `MEMMAP` 通过）。实机完成 `cat-wdt` **`30/30` 喂狗（`150 s`）**，到期停喂后于 `t=246 s` 触发预期硬件复位，全程无 panic、无 `AMFI: No PMGR?`；因漏传 `offline-mobile-graphics-load=1`，显示探针停在 `stage 0`。
+  - **Run #11（`r13b-v2-display`）**：仅更新 `unixnu.toml`（`51172279…62ff`）补 `offline-mobile-graphics-load=1`、`cat-wdt-kick=60`；实机 **`12/12` 喂狗（`60 s`）**、`t=156 s` 预期复位，且 **`IOMobileFramebufferLegacy` 达 `stage 10`**（`meta 0 init 1 size 0x2ef8 parent 1 probe 1 start 1 dt 1`、`IOSurface kext 0 found 1`、`0xee480000+0x258000` `1024×600`），`unable to get display list/framebuffer` 消失，`restored_external[6]` 打开 2 个 `IOMobileFramebufferUserClient`（仅报 `sel 12` `e00002c7` 与 `sel 28` `e00002f0`）。
+- 【主机验证】主线收紧：`board/lubancat4/configs/lubancat4_defconfig` 切换 `CONFIG_XNU_SOURCE_MOCKFS=n`、`board.toml` 移除 `build-mockfs-fixture.py`（仍 `example = true`、`dram_size = "0x0"`）、新增 [CatWdtKeeper.c](board/lubancat4/package/CatWdtKeeper.c)、[append_restore_trustcache.py](scripts/remote/append_restore_trustcache.py) 及单元测试（Windows 核心测试 `56/56` 通过）。
+- 【源码确认 / 主机验证】支撑项审阅：`Rk3588Xhci` 仅支持 hub/HID（不含 USB MSC）；`GT911` V1 实机 DT 引脚为 `GPIO0_PC5`（IRQ，`phandle 156`）/`GPIO1_PA0`（RST，`phandle 312`）/`0x5d`/`flipx=1 flipy=1`；`0002-armcpu-cat-timer-irq-93a5030.patch` `-p3 --dry-run` 通过；`ApplePMGRNub`（`0x740`/`0x88`）留作完整 iPadOS root 预置；`6/7` 版本 pin 不一致维持隔离树兼容组合。
+- 【实机验证】Run #11 复位后已正常回到 Ubuntu，SSH 在线且 `uefi-launcher.img`/`uefi-launcher-dsi0.img`/`unixnu.toml`/`kernel.macho` SHA-256 核对无误。【尚未确认】远程操作无法目视 MIPI 面板，亮度与物理成像仍待现场确认。
+- 【下一步】现场目视 DSI0；验 `cat-timer-irq=1` 与 `sheng-smp=1`；补 `sel 12`/`sel 28` 与 `ApplePMGRNub`；经独立确认与全盘备份后评估缩容 Ubuntu `p2` 复用 `Rk3588Emmc` 挂载完整 iPadOS root，并行适配 `GT911` V1 与 `Rk3588Xhci` HID。
+
 ## 2026-12-29 `r11`/`r12` 四轮实机突破：DSI0 GOP、3 模块 TrustCache、APFS `md0s1` 与 `launchd`/`restored_external` 原生用户态
 
 - 【实机验证】完成 Run #5–#8 实机 `COM7` 串口验证（详见 [docs/42](docs/42-r11-r12-dsi0-trustcache-apfs-launchd.md)，未改 `boot.scr`/GPT/分区/原版 `uefi-launcher.img`，未推送 GitHub）：
