@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+- 完成第 3–8 轮主机侧验证并新增 [docs/20](docs/20-boot-chain-audit.md)–[docs/25](docs/25-display-gpu-usb-net-diff.md)：DarwinBoot→XNU 启动链核对与离线 boot.scr/FV/PE 检查器（`check_boot_artifacts.py`）；MEMMAP 解析与 DarwinBoot 内存窗口/DMA 模型（`memmap_model.py`）；只读 GPT/SHNGROOT 模型（`emmc_gpt_model.py`，无写盘命令）；默认 `make check` 自包含化/资源与错误传播加固/LLVM 清理守卫；UEFI 只读探针审计、主机模拟与串口日志解析器（`audit_uefi_probe.py`、`parse_serial_log.py`）；显示/GPU/USB/网络配置与 DTS 差异对比（`compare_board_features.py`）。全量 `make check` 50 项测试通过，仍保持 `example=true`、`dram_size=0x0`、无 `[userdata]`。
 - 新增 [scripts/remote/verify-xnu-bootstrap.py](scripts/remote/verify-xnu-bootstrap.py)、[docs/19](docs/19-xnu-bootstrap-compile.md) 与 [manifests/xnu-bootstrap-objects.tsv](manifests/xnu-bootstrap-objects.tsv)：在独立 XNU 树上完成 `XNU_BOOTSTRAP=1` 真实编译（1,010 个 arm64 Mach-O 对象、1,010 份编译记录、0 个编译器错误，停于 4 个未定义符号），并记录 `native_emmc_root_trusted` 的板级配置/补丁不一致及 `libpthread`/`corecrypto-2023` 等后续完整链接缺口。
 - 新增 `scripts/remote/verify-xnu-patches.py` 与 [docs/18](docs/18-xnu-patch-verification.md)：从锁定 bundle 恢复完整 XNU 跟踪树，经 UniXNU 真实解析器复算并逐项重放 71 项 LubanCat-4 补丁（71/71 成功，0 fuzz，两次重放内容一致），同时核对 Orange Pi 5 78 项参考系列差异；新增 [manifests/xnu-patches-lubancat4.tsv](manifests/xnu-patches-lubancat4.tsv) 与参考板清单。
 - 完成 RK3588S（LubanCat-4 V1）ARM64 CPU 特性、Linux 6.1 EL0 `MRS` 过滤机制、MMU 4K/16K/64K 页粒度及 `arm64e` 硬件可行性深度审计，新增 [docs/15](docs/15-arm64-cpu-feature-audit.md)、[docs/16](docs/16-mmu-granule-analysis.md)、[docs/17](docs/17-arm64e-hardware-feasibility.md)；扩充只读特权级 UEFI 探针 [src/uefi_probe.c](src/uefi_probe.c) 并通过远端 AArch64 ELF / PE32+ / Mach-O 交叉编译校验。

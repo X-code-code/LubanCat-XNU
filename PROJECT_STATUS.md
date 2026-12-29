@@ -1,5 +1,15 @@
 # 项目状态
 
+## 2026-12-29 第 3–8 轮：主机侧启动链、内存/存储模型、自动化、探针与差异分析
+
+- 【主机验证】第 3 轮：核对 U-Boot `boot.scr`→launcher→UEFI→DarwinBoot→XNU 启动链与 `boot_args` 0x480 字节 ABI（`docs/20`）；新增 `scripts/remote/check_boot_artifacts.py`，对远端 launcher 产物实际 PASS：`boot.scr`/`boot-std.scr` 双 CRC 与 `0xffffffff`/`0` 终止词/`0xa000000`/`booti` 交接、无写盘命令、`uefi-launcher.img` ARM64 头与内嵌 `0x500000` FV 逐字节一致、5 个必需 PE32+/AArch64 模块及 workspace 346 个 EFI、无 `NorFlashDxe.efi`、`SHA256SUMS.txt` 9 项均通过；`tests/test_boot_artifacts.py` 5 项正向/反例测试通过。
+- 【主机验证】第 4 轮：新增 `scripts/remote/memmap_model.py`（校验 `MEMMAP:` 块、移植 DarwinBoot `DarwinWindowStart`/`Exclusions`/`DynamicHighWindowSize`、Rk3588Emmc ADMA2 32-bit `<4 GiB` DMA 可达性模型）与 8 项回归测试；保持 `board.toml` `example=true`/`dram_size=0x0` 且运行前后字节不变（`docs/21`）。
+- 【主机验证】第 5 轮：新增只读 `scripts/remote/emmc_gpt_model.py`（保护性 MBR、主/备 GPT 头与条目 CRC、分区重叠/边界、容量模型、`SHNGROOT` 只读窗口表）；`ReadOnlyImage` 仅 `rb` 模式、无任何写盘命令；7 项测试通过；实测容量模型复算 `62,545,461,248` B = `122,159,104` LBA，不写 `[userdata]`（`docs/22`）。
+- 【主机验证】第 6 轮：`Makefile` 默认检查自包含化（默认 `CAT_ROOT`/`OUT`、自动 PATH/LD_LIBRARY_PATH/OUT 目录），确认 `check-board.py` 在默认检查中；加固 `check-resources.sh` 身份/ cgroup/项目预算数值校验与错误传播，限制 `build-xnu-llvm.sh` 的 `LLVM_WORK` 只能在 `$CAT_ROOT/build/` 内且非符号链接；新增 7 项自动化/反例测试（`docs/23`）。
+- 【主机验证】第 7 轮：新增 `scripts/remote/audit_uefi_probe.py` 对 `src/uefi_probe.c` 只读性静态审计（2 个 `mrs` 汇编站点、21 个寄存器、EL2 条件保护）及 EL1/EL2 主机模拟报告（标记 `hardware_executed=false`）；新增 `scripts/remote/parse_serial_log.py` 解析探针/DarwinBoot/MEMMAP/panic/boot refused/EBS FAIL；8 项探针/合成日志测试通过（`docs/24`）。
+- 【主机验证】第 8 轮：新增 `scripts/remote/compare_board_features.py`（内置 FDT 解析 + 配置/DTS/archive/参数对比）与 6 项离线测试；实际矩阵确认 LubanCat-4 在显示/GPU/USB/网络四类均无启用 DTS 节点、无对应 archive/启动参数、显示 defconfig 开关全为 `n`，而 EVB10/Orange Pi 5/Orange Pi 5 Plus 各有对应驱动配置差异；仅源码/配置差异，未做硬件验证（`docs/25`）。
+- 【主机验证】干净环境中 `env -u CAT_ROOT -u OUT -u LD_LIBRARY_PATH -u MAKEFLAGS make check` 退出码 `0`：`Ran 50 tests in 1.015s ... OK`，资源、18 个上游仓库/4 个 DTS、Orange Pi 5 参考配置、LubanCat-4 TOML/DTS/ADT/71 项补丁解析、C++ eMMC/NVMe 模型及 ARM64 对象格式检查全部 `PASS`，最终 `PASS Catintosh host checks`。
+
 ## 2026-12-29 第 2 轮：独立 XNU 树 Bootstrap 真实编译
 
 - 【主机验证】核对 `experiments/r2/deps/libdispatch` 克隆已完整（无遗留进程，HEAD `30fe6a7d945340ce69cef121132f049e810089a5`、工作区干净，未复用半成品），`refer/{libplatform,libdispatch,AvailabilityVersions}` 三者均匹配锁定提交；在 `experiments/r2/tree-lubancat4/` 建立独立编译树，复制 UniXNU/SoC/板级脚本，`refer/*` 从本地依赖克隆，`.cache/xnu-work` 检出 `d8b80295118ef25ac3a784134bcf95cd8e88109f` 并按真实顺序应用全部 71 项补丁（76 项改动：74 修改 + 2 新增）。

@@ -31,6 +31,12 @@
 - [17 ARM64e 与现代 macOS 硬件可行性定论](docs/17-arm64e-hardware-feasibility.md)
 - [18 XNU 完整工作树与 71 项补丁逐项重放验证](docs/18-xnu-patch-verification.md)
 - [19 独立 XNU 树 Bootstrap 真实编译记录](docs/19-xnu-bootstrap-compile.md)
+- [20 DarwinBoot→XNU 启动链逐段核对与离线产物检查](docs/20-boot-chain-audit.md)
+- [21 DTS/ADT、内存窗口与 DMA 模型及离线 MEMMAP 解析](docs/21-dts-adt-memory-model.md)
+- [22 eMMC 只读适配、GPT/分区与根窗口数据模型](docs/22-emmc-gpt-readonly-model.md)
+- [23 可复现主机检查、自动化回归与资源/错误传播校验](docs/23-reproducible-build-regression.md)
+- [24 UEFI 只读探针审计、主机模拟报告与串口日志离线解析器](docs/24-uefi-probe-serial-parser.md)
+- [25 显示、GPU、USB、网络源码差异分析与离线小测试](docs/25-display-gpu-usb-net-diff.md)
 
 ## 约束提醒
 
