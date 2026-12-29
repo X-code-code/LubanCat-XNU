@@ -1,5 +1,13 @@
 # 项目状态
 
+## 2026-12-29 第 2 轮中断交接（未完成真实编译）
+
+- 【主机验证 / 源码确认】已确认第 1 轮提交 `0112b19` 已同步到远端快照 `snapshots/0112b19fffefc785ab018972a9f31a11dc56a3e0`；本地工作区干净。
+- 【源码确认】已核对本板解析配置：`CONFIG_XNU_BUILD_ARCHIVES=y`、`CONFIG_XNU_SOURCE_CORECRYPTO14=y`、`CONFIG_XNU_SOURCE_PTHREAD=y`、`CONFIG_XNU_ARM_DT_PLATFORM=y`、`CONFIG_XNU_ARMCPU=y`、`CONFIG_XNU_NATIVE_AES=y`、`CONFIG_XNU_NATIVE_ARCH_TIMER=y`、`CONFIG_XNU_NATIVE_PAN=y`、`CONFIG_XNU_TRUST_CACHE_RUNTIME=y`、`CONFIG_XNU_SOURCE_MOCKFS=y`、`CONFIG_XNU_NATIVE_CS_HASH_CACHE=y`、`CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"`。完整配置在远端 `experiments/r1/verify-script-test2/resolve/lubancat4/UniXNU/out/lubancat4/ipados-17.7.11-21H461/lubancat4/.config`。
+- 【主机验证】已确认定制 Clang 路径 `toolchain/unixnu-linux/CommandLineTools/usr/bin/clang` 是包装脚本，必须设置 `CROSS_CLANG=$CAT_ROOT/toolchain/unixnu-linux/llvm/bin/clang`（当前裸调会回落到不存在的 `/opt/unixnu-linux/llvm/bin/clang`）；`unifdef` 来自 `toolchain/local-extra/usr/bin`，`mig`/`iig`/`xcrun` 在 `toolchain/unixnu-linux` 下。尚未实际编译任何 XNU 对象。
+- 【主机验证】远端 `experiments/r2/deps` 已浅克隆：`libplatform` HEAD `a00a4cc36da2110578bcf3b8eeeeb93dcc7f4e11`（1.3M，匹配 lock）、`AvailabilityVersions` HEAD `933f9360f1b70dfbda5548386a3d65e0358b4f7d`（964K，匹配 lock）；`libdispatch` 浅克隆进行中/超时（目录 760K，无提交），不完整，不得当作可用依赖。尚未创建第 2 轮编译用 staging 树、`.cache/xnu-work`、`refer/*`、fakeroot 或运行 `build-xnu-4k-baseline.sh`；未验证 `prepare-xnu-source.py` 的 DriverKit 头文件联网恢复。
+- 下一步第一条可执行动作：等待/重新获取 `libdispatch` 锁定 tag；为新构建树准备 `.cache/xnu-work`（已打 71 项补丁）、`refer/{libplatform,libdispatch,AvailabilityVersions}`、fakeroot 与工具链环境，运行 `XNU_BOOTSTRAP=1` 的 `scripts/build-xnu-4k-baseline.sh` 到最远编译步骤并保存首个编译/链接错误日志。
+
 ## 2026-12-29 第 1 轮：XNU 完整工作树与 71 项补丁逐项验证
 
 - 【主机验证】在未改动现有稀疏 `third_party/xnu-ipados` 的前提下，从 `incoming/xnu-d8b80295118ef25ac3a784134bcf95cd8e88109f.bundle`（`18,117,880` B，SHA-256 `56ba2e52...b2657d1`）在独立新目录恢复锁定 `xnu-10063.141.1`（`d8b8029...`）完整跟踪树：`5,178` 个文件、`73,743,277` B，树 ID `4a516c20160a996d0fc79a9d039c4c41450032b1`，起始干净、`git fsck --full --strict` rc=0、逐文件 blob 校验 0 不一致。历史为浅克隆边界（bundle 缺父提交），不影响完整树/blob。
