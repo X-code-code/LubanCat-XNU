@@ -1,5 +1,11 @@
 # 项目状态
 
+## 2026-12-29 首次 XNU 串口实验的验收点
+
+- 【主机验证】复查工作站 `experiments/r2`，现有精简内核 SHA-256 仍为 `17cbdaee…73d0310`，`.crypto-bootstrap-mode` 为 `prelinked`，在 `experiments/` 未见新 `kernel.macho` 或配套 ADT。精简内核中可找到 `kprintf initialized`、`Serial mode specified: %08X` 和 `kernel_bootstrap: %s` 字符串。
+- 【源码确认】当前补丁树 `osfmk/arm/arm_init.c:535–556` 在 `arm_vm_init` 返回、串口初始化和 `STARTUP_SUB_KPRINTF` 后打印前两条。`osfmk/kern/startup.h:61–96` 中 KPRINTF 早于 EARLY_BOOT，`osfmk/prng/prng_random.c:453` 的源码提供者在 EARLY_BOOT 注册，Trust Cache 初始化更晚。`startup_debug=1` 可按 `osfmk/kern/startup.c:220–241` 请求详细阶段日志。不要为此打开依赖 UFS 的 `XNU_BOOT_PROGRESS`。
+- 【技术推测】下一步先在隔离目录备齐单核诊断载荷（内核、同名 `.adt`、手动菜单项、哈希），按 [docs/28](docs/28-native-handoff-review.md) 对最终文件复测。可并行准备 `source` 构建。第一次串口验收关注 XNU 自身的 `kprintf initialized` 或 `Serial mode specified: 00000003`，仅有 DarwinBoot 交接提示不足以验收。无输出也不能单独判定未进入内核。部署需另行确认，本轮未操作板子。
+
 ## 2026-12-29 启动前复核与主机检查（工具提交 `0d9b4ac`）
 
 - 【主机验证】`make -j6 check` 通过 61 项 Python 和 5 项存储模型测试，已回传并校验 5 份结果。新探针增加 `CLIDR_EL1`，仅做主机模拟和交叉编译。旧探针的 18 项实测数据仍有效。
