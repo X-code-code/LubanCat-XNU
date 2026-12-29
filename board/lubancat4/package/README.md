@@ -10,4 +10,6 @@
 - `Rk3588DvfsBoard.cpp` / `Rk3588XhciBoard.cpp`：待野火原理图与实机供电/电压表核对后再引入。
 - `Mali/`：待最小启动、存储和 GOP 显示稳定后再接入。
 
-当前阶段无任何可编译的板级驱动实现，不伪造绑定审计文件。
+当前阶段无任何板级存储/显示/GPU/USB 驱动实现，不伪造绑定审计文件。
+- `LinkStubs.c`：当前阶段唯一的板级 package 编译单元：为 SoC 公共补丁 `rk3588-root-trust.patch` 引用的 `native_emmc_root_trusted` 提供 weak 定义，**返回 0（无 eMMC 驱动时拒绝 root 担保）**，不伪造任何已验证结果；将来接入真实 `libRk3588Emmc.a` 时由强符号覆盖。由 `scripts/build-link-stubs.py` 生成 `build/link-stubs/libLinkStubs.a` 并在 `CONFIG_XNU_EXTRA_LD_ARCHIVES` 中 force-load。
+

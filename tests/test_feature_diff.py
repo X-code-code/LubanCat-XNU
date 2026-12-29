@@ -154,7 +154,7 @@ include = ["GopFramebuffer"]
         self.assertFalse(report['display_enabled_in_any_defconfig'])
         self.assertEqual(report['default_config']['legacy_display'], False)
         self.assertEqual(report['default_config']['mobile_display'], False)
-        self.assertEqual(report['default_config']['extra_archive_libs'], [])
+        self.assertEqual(report['default_config']['extra_archive_libs'], ['libLinkStubs.a'])
         self.assertFalse(report['has_userdata'])
         self.assertEqual(report['dram_size'], '0x0')
         self.assertEqual((board / 'board.toml').read_bytes(), before)

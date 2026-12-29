@@ -99,6 +99,27 @@ class ResourceChecks(unittest.TestCase):
         self.assertIn('exceeds disk budget', exceeded.stderr)
 
 
+class BoardLinkInputs(unittest.TestCase):
+    def test_link_stubs_and_mockfs_archive_plan(self):
+        import tomllib
+        board = tomllib.loads((ROOT / 'board/lubancat4/board.toml').read_text())
+        archives = board['kernel']['archives']
+        self.assertEqual(archives[:3], ['build-link-stubs.py', 'build-mockfs-fixture.py',
+                                        'build-libpthread-kernel.py'])
+        config = (ROOT / 'board/lubancat4/configs/lubancat4_defconfig').read_text()
+        self.assertIn('libLinkStubs.a', config)
+        self.assertIn('{tree}/build/link-stubs/libLinkStubs.a', config)
+        source = (ROOT / 'board/lubancat4/package/LinkStubs.c').read_text()
+        self.assertIn('__attribute__((weak))', source)
+        self.assertIn('int native_emmc_root_trusted(int32_t dev)', source)
+        self.assertIn('return 0;', source)
+        self.assertIn('无驱动拒绝', source)
+        self.assertTrue((ROOT / 'board/lubancat4/scripts/build-link-stubs.py').is_file())
+        self.assertEqual(board['board']['example'], True)
+        self.assertEqual(board['payload']['dram_size'], '0x0')
+        self.assertNotIn('userdata', board)
+
+
 class BuildScriptGuards(unittest.TestCase):
     def test_llvm_work_must_stay_under_build(self):
         env = dict(os.environ, CAT_ROOT=str(CAT_ROOT))

@@ -11,8 +11,9 @@ CONFIG_XNU_NATIVE_VIRTIO_BLOCK=n
 CONFIG_XNU_NATIVE_RAM_BLOCK=n
 CONFIG_XNU_NATIVE_VIRTIO_CONSOLE=n
 
+# 无 eMMC 驱动时的弱拒绝钩子（返回 0，不伪造 root 已验证）；接入真实 libRk3588Emmc.a 后由其强符号覆盖。
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/link-stubs/libLinkStubs.a"
 # 待完成 IPSW 审计与实机容量核实后，再接入 libRk3588Emmc.a 与 libMali.a。
-CONFIG_XNU_EXTRA_LD_ARCHIVES=""
 
 CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
 CONFIG_XNU_TRUST_CACHE_RUNTIME=y
