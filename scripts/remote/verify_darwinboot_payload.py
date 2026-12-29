@@ -76,6 +76,33 @@ def validate_trustcache_layout(
     return {'present': True, 'trustcache_bytes': tc_size, 'trustcache_pa': f'{tc_pa:#x}'}
 
 
+def validate_ramdisk_layout(
+    pa: int,
+    tree_pa: int,
+    tree_len: int,
+    ramdisk_pa: int,
+    ramdisk_size: int,
+    tc_pa: int,
+    tc_size: int,
+    used: int,
+) -> dict:
+    """校验 DarwinBoot PlaceImage 返回的 RAMDisk 槽位对齐与无重叠边界。"""
+    if ramdisk_size < 0:
+        raise ValueError(f'negative RAMDisk size {ramdisk_size}')
+    if ramdisk_pa % 0x4000 != 0:
+        raise ValueError(f'RAMDisk {ramdisk_pa:#x} not 16 KiB aligned')
+    if ramdisk_size == 0:
+        return {'present': False, 'ramdisk_bytes': 0, 'ramdisk_pa_unused': f'{ramdisk_pa:#x}'}
+    tree_end_aligned = tree_pa + ((tree_len + 0x3FFF) & ~0x3FFF)
+    if ramdisk_pa == 0 or ramdisk_pa < tree_end_aligned:
+        raise ValueError(f'RAMDisk {ramdisk_pa:#x} missing or overlaps DeviceTree end {tree_end_aligned:#x}')
+    if tc_size > 0 and ramdisk_pa < tc_pa + tc_size and tc_pa < ramdisk_pa + ramdisk_size:
+        raise ValueError(f'RAMDisk [{ramdisk_pa:#x}, {ramdisk_pa + ramdisk_size:#x}) overlaps TrustCache {tc_pa:#x}')
+    if ramdisk_pa + ramdisk_size > pa + used:
+        raise ValueError(f'RAMDisk [{ramdisk_pa:#x}, {ramdisk_pa + ramdisk_size:#x}) exceeds TopOfKernelData {pa + used:#x}')
+    return {'present': True, 'ramdisk_bytes': ramdisk_size, 'ramdisk_pa': f'{ramdisk_pa:#x}'}
+
+
 def verify_handoff(payload_dir: Path, cat_root: Path, logs: list[Path], out_json: Path | None = None) -> dict:
     if not __debug__:
         raise RuntimeError('DarwinBoot host tests require Python assertions (do not pass -O)')
@@ -95,6 +122,7 @@ def verify_handoff(payload_dir: Path, cat_root: Path, logs: list[Path], out_json
     owned_window = int(verified['adt']['owned_memory_size'], 0)
     cmdline = verified['unixnu_toml']['xnu_args']
     tc_size = verified['trustcache']['bytes'] if verified['trustcache']['present'] else 0
+    ramdisk_size = verified['ramdisk']['bytes'] if verified['ramdisk']['present'] else 0
 
     tests_dir = cat_root / 'third_party/DarwinBoot/Test'
     tmp_base = cat_root / 'experiments/boot-payload/tmp'
@@ -169,7 +197,7 @@ def verify_handoff(payload_dir: Path, cat_root: Path, logs: list[Path], out_json
         if pa % block_size != va_base % block_size:
             raise ValueError(f'candidate {pa:#x} misaligned with kernel va_base {va_base:#x}')
         out = (ctypes.c_uint64 * 7)()
-        harness['lib'].layout_test(pa, span, len(adt_blob), 0, tc_size, 0, 0, out)
+        harness['lib'].layout_test(pa, span, len(adt_blob), ramdisk_size, tc_size, 0, 0, out)
         args_pa, tree_pa, ramdisk_pa, tc_pa, addon_pa, pol_pa, used = [int(v) for v in out]
         if used > window_size - block_size:
             raise ValueError(f'PlaceImage used {used:#x} exceeds window - 32 MiB')
@@ -183,6 +211,7 @@ def verify_handoff(payload_dir: Path, cat_root: Path, logs: list[Path], out_json
         if tree_pa - args_pa < 0x4000 or tree_pa < args_pa + BOOT_ARGS_OFFSETS['sizeof']:
             raise ValueError('DeviceTree overlaps BootArgs')
         tc_slot = validate_trustcache_layout(pa, tree_pa, len(adt_blob), tc_pa, tc_size, used)
+        rd_slot = validate_ramdisk_layout(pa, tree_pa, len(adt_blob), ramdisk_pa, ramdisk_size, tc_pa, tc_size, used)
         entry_pa = pa + (entry_va - va_base)
         tree_va = va_base + (tree_pa - pa)
         layout_entry = {
@@ -198,7 +227,7 @@ def verify_handoff(payload_dir: Path, cat_root: Path, logs: list[Path], out_json
             'device_tree_pa': f'{tree_pa:#x}',
             'device_tree_va': f'{tree_va:#x}',
             'device_tree_length': len(adt_blob),
-            'ramdisk_pa_unused': f'{ramdisk_pa:#x}',
+            'ramdisk_bytes': ramdisk_size,
             'trustcache_bytes': tc_size,
             'addon_pa_unused': f'{addon_pa:#x}',
             'policy_pa_unused': f'{pol_pa:#x}',
@@ -225,6 +254,10 @@ def verify_handoff(payload_dir: Path, cat_root: Path, logs: list[Path], out_json
             layout_entry['trustcache_pa'] = tc_slot['trustcache_pa']
         else:
             layout_entry['trustcache_pa_unused'] = tc_slot['trustcache_pa_unused']
+        if rd_slot['present']:
+            layout_entry['ramdisk_pa'] = rd_slot['ramdisk_pa']
+        else:
+            layout_entry['ramdisk_pa_unused'] = rd_slot['ramdisk_pa_unused']
         layouts.append(layout_entry)
 
     # 5. Source-level contract summary (DarwinBoot.c checks confirmed during audit).
@@ -240,6 +273,7 @@ def verify_handoff(payload_dir: Path, cat_root: Path, logs: list[Path], out_json
             'adt_bytes': verified['adt']['bytes'],
             'adt_sha256': verified['adt']['sha256'],
             'trustcache': verified['trustcache'],
+            'ramdisk': verified['ramdisk'],
             'toml_sha256': verified['unixnu_toml']['sha256'],
         },
         'upstream_c_tests': {

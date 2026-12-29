@@ -354,6 +354,73 @@ class DiagPayloadTests(unittest.TestCase):
                 with self.subTest(dropped=drop_key), self.assertRaises(MOD.PayloadError):
                     MOD.verify_payload_dir(pdir, expected_cmdline=MOD.DEFAULT_CMDLINE, require_os_adt=True)
 
+    def test_ramdisk_and_packed_ramdisk_consistency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp) / 'payload-esp'
+            (pdir / 'EFI/UniXNU/Payloads').mkdir(parents=True)
+            (pdir / MOD.PAYLOAD_REL_KERNEL).write_bytes(make_synthetic_kernel())
+            rd_path = pdir / MOD.PAYLOAD_REL_RAMDISK
+            tc_path = pdir / MOD.PAYLOAD_REL_TRUSTCACHE
+
+            # 1. initrd present in TOML without file -> rejected.
+            (pdir / MOD.PAYLOAD_REL_TOML).write_text(
+                MOD.render_unixnu_toml(MOD.DEFAULT_CMDLINE, initrd='Payloads/scratch-data.img'),
+                encoding='utf-8', newline='\n',
+            )
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(make_synthetic_adt())
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            # 2. RAMDisk file + initrd + TrustCache + both 16-byte zero placeholders -> valid.
+            rd_path.write_bytes(b'RD-DATA-' * 64)
+            tc_path.write_bytes(b'TC-DATA-' * 8)
+            for key in ('RAMDisk', 'PackedRAMDisk'):
+                (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                    make_synthetic_adt(extra_memmap=((key, bytes(16)), ('TrustCache', bytes(16))))
+                )
+                MOD.write_sha256sums(pdir)
+                rep = MOD.verify_payload_dir(pdir, expected_cmdline=MOD.DEFAULT_CMDLINE)
+                self.assertTrue(rep['ramdisk']['present'])
+                self.assertEqual(rep['ramdisk']['adt_placeholder_key'], key)
+                self.assertTrue(rep['ramdisk']['adt_placeholder_valid'])
+                self.assertTrue(rep['trustcache']['present'])
+                self.assertEqual(rep['sha256sums']['verified_count'], 5)
+
+            # 3. Both RAMDisk and PackedRAMDisk simultaneously -> rejected.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                make_synthetic_adt(extra_memmap=(('RAMDisk', bytes(16)), ('PackedRAMDisk', bytes(16)), ('TrustCache', bytes(16))))
+            )
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+            # 4. Non-zero RAMDisk placeholder -> rejected.
+            (pdir / MOD.PAYLOAD_REL_ADT).write_bytes(
+                make_synthetic_adt(extra_memmap=(('RAMDisk', b'\x02' + bytes(15)), ('TrustCache', bytes(16))))
+            )
+            MOD.write_sha256sums(pdir)
+            with self.assertRaises(MOD.PayloadError):
+                MOD.verify_payload_dir(pdir)
+
+    def test_darwinboot_ramdisk_slot_validation(self):
+        vspec = importlib.util.spec_from_file_location(
+            'verify_darwinboot_payload_rd', ROOT / 'scripts/remote/verify_darwinboot_payload.py'
+        )
+        vmod = importlib.util.module_from_spec(vspec)
+        vspec.loader.exec_module(vmod)
+        ok = vmod.validate_ramdisk_layout(0x41004000, 0x4227C000, 13696, 0x42280000, 0x10000, 0x42290000, 0x4000, 0x1290000)
+        self.assertTrue(ok['present'])
+        self.assertEqual(ok['ramdisk_pa'], '0x42280000')
+        # Overlap with TrustCache or beyond TopOfKernelData rejected.
+        for rd_pa, rd_sz, tc_pa, tc_sz, used in (
+            (0x42280000, 0x14000, 0x42290000, 0x4000, 0x12A0000),
+            (0x42280000, 0x20000, 0x42290000, 0x4000, 0x1290000),
+            (0x42281000, 0x10000, 0x42290000, 0x4000, 0x12A0000),
+        ):
+            with self.subTest(rd_pa=hex(rd_pa), rd_sz=hex(rd_sz)), self.assertRaises(ValueError):
+                vmod.validate_ramdisk_layout(0x41004000, 0x4227C000, 13696, rd_pa, rd_sz, tc_pa, tc_sz, used)
+
 
 if __name__ == '__main__':
     unittest.main()

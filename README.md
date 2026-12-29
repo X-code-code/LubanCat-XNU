@@ -53,6 +53,8 @@
 - [37 单核启动诊断分层、TrustCache 附件一致性与首个定时器中断观测方案](docs/37-single-core-diagnostics-and-timer-observation.md)
 - [38 `r10` 首次实机启动（corecrypto 69 ms + AppleImage4）与 OS-ADT 缺项修复](docs/38-r10-first-prelinked-boot-and-os-adt.md)
 - [39 `r10-adt` 第四次实机启动：越过 `PE_lockdown_iokit` 进入 `bsd_init` 与等待根盘](docs/39-r10-adt-bsd-init-and-root-wait.md)
+- [40 LubanCat-4 V1 MIPI DSI0 屏幕参数勘测与独立 `uefi-launcher-dsi0.img` 构建](docs/40-dsi0-panel-and-uefi-launcher.md)
+- [41 `r11` 整晚闭环：苹果标与显示机制审计、真实 `21H461` IPSW/TrustCache/RAMDisk 载荷及支撑项审阅](docs/41-r11-overnight-ramroot-display-audit.md)
 
 ## 约束提醒
 

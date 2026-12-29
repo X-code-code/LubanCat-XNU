@@ -1,5 +1,16 @@
 # 项目状态
 
+## 2026-12-29 `r11` 整晚主机闭环：DSI0 启动器、真实 `21H461` TrustCache/RAMDisk 载荷与支撑项审阅
+
+- 【主机验证】完成两项纯软件重大交付（未连接开发板、未占 COM7、未改 `boot.scr`/GPT/分区/eMMC、未推送 GitHub；工作站总占用 `16G / 100 GB`）：
+  - **独立 MIPI DSI0 UEFI 启动器**：基于开发板只读导出的 `EBF410173V1RQ` / `H7001B40-V4` 真实参数（`1024×600@60.0000 Hz`、`OscFreq=51669`、`4-lane`、`flags=0xA03`、43 B `init-seq`、`GPIO1_PD2` 供电、`GPIO1_PA1` 复位、`PWM2/GPIO0_PC4 func 3` 40 kHz `200/255` 背光），隔离编译 `uefi-launcher-dsi0.img`（`5,251,560` B，`36571d14…bbdf`），`346/346` PE32+ 模块通过、`NorFlashDxe` 剔除、`RK3588Dxe.efi` 含 `EBF410173V1RQ` 与精确 43 B 序列，原版 `uefi-launcher.img`（`d612c243…974f`）未改动。详见 [docs/40](docs/40-dsi0-panel-and-uefi-launcher.md)。
+  - **真实 `21H461` 固件、TrustCache 与最小 RAMDisk**：工作站 `opencode`（固定 `ses_d401d9bf8ffee0c47jhKtP3PfF` / `vercel/deepseek/deepseek-v4.1-flash-1214#max`）完成完整 `iPadOS 17.7.11 (21H461)` IPSW（`6,835,124,840` B，`c84ad24b…a1451`）下载校验，提取打包官方 `21H461-trustcache.bundle`（`61,356` B，`7416ca4f…23a7`，2,478+76 项）及解包原始 APFS `RestoreRamDisk.apfs.img`（`184,549,376` B = `176 MiB`，`aadb59ed…fc05`，卷名 `ramdisk`），实测编译执行 `DarwinBoot.c` 原函数通过 `ValidTrustCaches(61356)=1` 与 `RamdiskLayout(184549376)=1`。
+  - **三份 `r11` 候选载荷验收**（保存于 `output/r11-packages-20261229/`）：`pkg-tc-only`（`used=67,354,624` B）、`pkg-ramroot-serial`（`rd=md0`，`used=251,904,000` B）、`pkg-display-dsi0`（`rd=md0 -progress`）全部通过 `test-kernel-parser.py`、`test-adt-window.py` 与 15/15 实机 `MEMMAP` 回放（`[0x4027c000, 0xc027c000)`，`< 4 GiB`）。
+  - **工具与测试扩展**：扩展 `build_diag_payload.py`、`verify_darwinboot_payload.py`、`diagnose_xnu_serial.py` 支持可选 `TrustCache`/`RAMDisk`/`PackedRAMDisk` 与 `display_and_gop`/`root_and_userspace`/`input_devices` 分层诊断；10 个本地测试模块 `80/80` 通过（`skipped=2`）。
+- 【源码确认】**苹果标与显示真实边界**：`DarwinBoot` 仅画 `24×24` 绿块，`xnu/pexpert/AppleBoot.h` 未引用，`-progress` 仅开 `GearImage.h` 齿轮动画，核心 XNU 无 `-v` 解析；`SpringBoard`/`backboardd` 需完整 iPadOS root（`OS 5,796 MiB` + `SystemOS 3,150 MiB`）与显示驱动移植，本轮候选载荷诚实定位于 `DSI0` GOP 点亮 + `TrustCache` 真实加载 + `RestoreRamDisk` 冲刺 `/sbin/launchd`。
+- 【主机验证】完成 `Rk3588Emmc` 两项官方 host test（本板 `p1`/`p2` 已占满，禁止套用 EVB10 布局）、DW WDT 独立 C keeper 主机模型（`0xFEAF0000`，`CRR=0x76`）、两份 `CAT_TIMER_IRQ` 补丁（`3c8744fc`/`93a5030`）与 `6/7` 版本 pin 差异核对。详见 [docs/41](docs/41-r11-overnight-ramroot-display-audit.md)。
+- 【尚未确认】明早需用户独立确认后，按 [docs/41](docs/41-r11-overnight-ramroot-display-audit.md) §5 分步旁路部署验收 `uefi-launcher-dsi0.img` → `pkg-tc-only` → `pkg-ramroot-serial` → `pkg-display-dsi0`；`RestoreTrustCache`（legacy v1）未并入 bundle，profile 第二 pin `8900d6a9…` 仍待确认；触摸 `GT911` 与 USB HID 待后续接入。
+
 ## 2026-12-29 `r10-adt` 第四次实机启动：越过 `AppleImage4`/`AMFI`/`PE_lockdown_iokit` 到达 `bsd_init` 与等待根盘
 
 - 【实机验证】按用户批准将 `r10-adt` 的 `kernel.macho.adt`（`13,696` B，`3edbbf3e…9f35`）与 `unixnu.toml`（`831` B，`afbf0c83…649b`）部署至 `/boot/firmware/EFI/UniXNU/`（保留既有 `kernel.macho` `01e51df2…36ab`），`orig-242` `242/242`、`SHA256SUMS` `3/3`、`TOTAL=247` 全部通过；完整捕获 `logs/uart-xnu-diag-20261229-172850-069.log`（`426,434` B，`5,859` 行）：

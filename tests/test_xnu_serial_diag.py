@@ -392,6 +392,45 @@ class XnuSerialDiagTests(unittest.TestCase):
                 self.assertTrue(cp10['steps'][step]['entered'])
                 self.assertTrue(cp10['steps'][step]['passed'])
             self.assertFalse(r10['details']['interrupt_and_timer']['first_timer_irq_observed'])
+            self.assertFalse(r10['details']['root_and_userspace']['launchd_seen'])
+            self.assertFalse(r10['details']['root_and_userspace']['gui_compositor_seen'])
+
+    def test_display_userspace_and_input_stratification(self):
+        log_launchd_only = (
+            '[DSI0] Preparing Embedfire EBF410173V1RQ (1024x600@60Hz)\n'
+            'final DSI-Link bandwidth: 344460 Kbps x 4\n'
+            'DARWINBOOT: video base=0xedef0000 size=0x258000 w=1024 h=600\n'
+            'BSD root: md0, major 2, minor 0\n'
+            'Executing /sbin/launchd\n'
+        )
+        r = MOD.diagnose_serial_text(log_launchd_only)
+        dg = r['details']['display_and_gop']
+        self.assertTrue(dg['dsi0_panel_prepared'])
+        self.assertTrue(dg['dsi_link_configured'])
+        self.assertTrue(dg['gop_nonzero_base'])
+        ru = r['details']['root_and_userspace']
+        self.assertTrue(ru['bsd_root_seen'])
+        self.assertTrue(ru['launchd_seen'])
+        self.assertFalse(ru['gui_compositor_seen'])
+        self.assertFalse(ru['springboard_seen'])
+        self.assertTrue(r['milestones']['reached_xnu_userspace'])
+        inp = r['details']['input_devices']
+        self.assertFalse(inp['touch_seen'])
+        self.assertFalse(inp['usb_hid_seen'])
+
+        log_zero_gop = (
+            'DARWINBOOT: video base=0x0 size=0x0\n'
+            'backboardd[42]: started\n'
+            'SpringBoard[55]: ready\n'
+            'Goodix-TS GT911 ready\n'
+            'Rk3588Xhci usb keyboard attached\n'
+        )
+        r2 = MOD.diagnose_serial_text(log_zero_gop)
+        self.assertFalse(r2['details']['display_and_gop']['gop_nonzero_base'])
+        self.assertTrue(r2['details']['root_and_userspace']['gui_compositor_seen'])
+        self.assertTrue(r2['details']['root_and_userspace']['springboard_seen'])
+        self.assertTrue(r2['details']['input_devices']['touch_seen'])
+        self.assertTrue(r2['details']['input_devices']['usb_hid_seen'])
 
 
 if __name__ == '__main__':

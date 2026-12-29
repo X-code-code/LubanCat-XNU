@@ -64,6 +64,8 @@ PAYLOAD_REL_TOML = 'EFI/UniXNU/unixnu.toml'
 PAYLOAD_REL_KERNEL = 'EFI/UniXNU/Payloads/kernel.macho'
 PAYLOAD_REL_ADT = 'EFI/UniXNU/Payloads/kernel.macho.adt'
 PAYLOAD_REL_TRUSTCACHE = 'EFI/UniXNU/Payloads/kernel.macho.trustcache'
+PAYLOAD_REL_RAMDISK = 'EFI/UniXNU/Payloads/scratch-data.img'
+RAMDISK_LIMIT = 2 * 1024 * 1024 * 1024
 
 
 class PayloadError(ValueError):
@@ -251,6 +253,7 @@ def render_unixnu_toml(
     xnu_title: str = 'XNU single-core diag (manual)',
     confirm: bool = True,
     include_tools: bool = True,
+    initrd: str | None = None,
 ) -> str:
     """生成严格符合 UniXNULib Toml.c 子集的菜单配置（无自动启动、无 shutdown、保留 exit/UEFI Shell）。"""
     def q(value: str) -> str:
@@ -290,6 +293,8 @@ def render_unixnu_toml(
         'path = "Payloads/kernel.macho"',
         f'args = {q(cmdline)}',
     ]
+    if initrd:
+        lines.append(f'initrd = {q(initrd)}')
     if confirm:
         lines.append('confirm = "Launch XNU single-core diagnostic kernel? Enter=confirm, other=cancel"')
     lines += [
@@ -334,7 +339,12 @@ def check_toml_c_subset(text: str) -> None:
             raise PayloadError(f'unixnu.toml:{lineno}: date unsupported by Toml.c')
 
 
-def verify_unixnu_toml(path: Path, expected_cmdline: str | None = None, require_single_core: bool = True) -> dict:
+def verify_unixnu_toml(
+    path: Path,
+    expected_cmdline: str | None = None,
+    require_single_core: bool = True,
+    expect_initrd: bool = False,
+) -> dict:
     text = path.read_text(encoding='utf-8')
     check_toml_c_subset(text)
     data = tomllib.loads(text)
@@ -366,9 +376,15 @@ def verify_unixnu_toml(path: Path, expected_cmdline: str | None = None, require_
     xnu = xnu_entries[0]
     if xnu.get('path') != 'Payloads/kernel.macho':
         raise PayloadError(f'unexpected xnu entry path: {xnu.get("path")!r}')
-    for forbidden in ('dtb', 'initrd', 'kext', 'dt_patch', 'variable'):
+    for forbidden in ('dtb', 'kext', 'dt_patch', 'variable'):
         if forbidden in xnu:
             raise PayloadError(f'minimal xnu entry must not specify {forbidden!r}')
+    initrd_val = xnu.get('initrd')
+    if expect_initrd:
+        if initrd_val != 'Payloads/scratch-data.img':
+            raise PayloadError(f'unixnu.toml expected initrd="Payloads/scratch-data.img", got {initrd_val!r}')
+    elif initrd_val is not None:
+        raise PayloadError(f'unexpected initrd in unixnu.toml without scratch-data.img: {initrd_val!r}')
     args_str = xnu.get('args', '')
     validate_cmdline(args_str, require_single_core=require_single_core)
     if expected_cmdline is not None and args_str != expected_cmdline:
@@ -381,6 +397,7 @@ def verify_unixnu_toml(path: Path, expected_cmdline: str | None = None, require_
         'kits_autoload': False,
         'entry_ids': ids,
         'xnu_path': xnu['path'],
+        'xnu_initrd': initrd_val,
         'xnu_args': args_str,
         'xnu_args_bytes': len(args_str.encode('ascii')),
         'xnu_confirm_enabled': bool(xnu.get('confirm')),
@@ -396,6 +413,7 @@ def verify_adt_file(
     dram_size: int = DEFAULT_DRAM_SIZE,
     owned_window: int = DEFAULT_OWNED_WINDOW,
     expect_trustcache: bool = False,
+    expect_ramdisk: bool = False,
     require_os_adt: bool = False,
 ) -> dict:
     """独立回读最终落盘的 kernel.macho.adt 并核实全部关键节点与安全约束（不输出种子）。"""
@@ -440,9 +458,10 @@ def verify_adt_file(
         if prop in chosen:
             raise PayloadError(f'unexpected /chosen/{prop} in minimal diagnostic ADT')
     memmap = nodes['/device-tree/chosen/memory-map']
-    for prop in ALWAYS_FORBIDDEN_SIDECARS:
+    for prop in ('GpuAddon', 'RootPolicies'):
         if prop in memmap:
             raise PayloadError(f'forbidden placeholder /chosen/memory-map/{prop}')
+    allowed_memmap_keys = {'name'}
     tc_placeholder_present = 'TrustCache' in memmap
     tc_placeholder_valid = False
     if expect_trustcache:
@@ -454,11 +473,28 @@ def verify_adt_file(
                 f'/chosen/memory-map/TrustCache must be 16-byte zero placeholder (got {len(tc_prop)} B)'
             )
         tc_placeholder_valid = True
-        allowed_memmap_keys = {'name', 'TrustCache'}
-    else:
-        if tc_placeholder_present:
-            raise PayloadError('forbidden placeholder /chosen/memory-map/TrustCache without TrustCache sidecar')
-        allowed_memmap_keys = {'name'}
+        allowed_memmap_keys.add('TrustCache')
+    elif tc_placeholder_present:
+        raise PayloadError('forbidden placeholder /chosen/memory-map/TrustCache without TrustCache sidecar')
+
+    rd_keys = [k for k in ('RAMDisk', 'PackedRAMDisk') if k in memmap]
+    rd_placeholder_key = rd_keys[0] if len(rd_keys) == 1 else None
+    rd_placeholder_valid = False
+    if len(rd_keys) > 1:
+        raise PayloadError(f'ADT /chosen/memory-map must not contain both RAMDisk and PackedRAMDisk: {rd_keys}')
+    if expect_ramdisk:
+        if not rd_keys:
+            raise PayloadError('RAMDisk sidecar present but /chosen/memory-map/{RAMDisk,PackedRAMDisk} missing')
+        rd_prop = memmap[rd_placeholder_key]
+        if len(rd_prop) != 16 or rd_prop != bytes(16):
+            raise PayloadError(
+                f'/chosen/memory-map/{rd_placeholder_key} must be 16-byte zero placeholder (got {len(rd_prop)} B)'
+            )
+        rd_placeholder_valid = True
+        allowed_memmap_keys.add(rd_placeholder_key)
+    elif rd_keys:
+        raise PayloadError(f'forbidden placeholder /chosen/memory-map/{rd_keys[0]} without scratch-data.img')
+
     if set(memmap.keys()) != allowed_memmap_keys:
         raise PayloadError(f'unexpected /chosen/memory-map properties: {sorted(memmap.keys())}')
     arm = nodes['/device-tree/arm-io']
@@ -559,6 +595,8 @@ def verify_adt_file(
         'forbidden_sidecars_absent': True,
         'trustcache_placeholder_present': tc_placeholder_present,
         'trustcache_placeholder_valid': tc_placeholder_valid if expect_trustcache else None,
+        'ramdisk_placeholder_key': rd_placeholder_key,
+        'ramdisk_placeholder_valid': rd_placeholder_valid if expect_ramdisk else None,
         'forbidden_window_tables_absent': True,
         'uart_pa': f'{base + u_off:#x}',
         'uart_size': f'{u_sz:#x}',
@@ -640,12 +678,18 @@ def verify_payload_dir(
     """对最终生成的 payload 目录进行独立回读核验（校验有无 TrustCache 附件与 ADT 占位一致）。"""
     payload_dir = Path(payload_dir)
     tc_path = payload_dir / PAYLOAD_REL_TRUSTCACHE
+    rd_path = payload_dir / PAYLOAD_REL_RAMDISK
     if tc_path.is_symlink() or (tc_path.exists() and not tc_path.is_file()):
         raise PayloadError(f'invalid TrustCache sidecar path (must be regular file): {tc_path}')
+    if rd_path.is_symlink() or (rd_path.exists() and not rd_path.is_file()):
+        raise PayloadError(f'invalid RAMDisk sidecar path (must be regular file): {rd_path}')
     has_trustcache = tc_path.is_file()
+    has_ramdisk = rd_path.is_file()
     expected_files = {PAYLOAD_REL_TOML, PAYLOAD_REL_KERNEL, PAYLOAD_REL_ADT}
     if has_trustcache:
         expected_files.add(PAYLOAD_REL_TRUSTCACHE)
+    if has_ramdisk:
+        expected_files.add(PAYLOAD_REL_RAMDISK)
     actual_files = {
         p.relative_to(payload_dir).as_posix()
         for p in payload_dir.rglob('*')
@@ -667,10 +711,23 @@ def verify_payload_dir(
             'bytes': tc_size,
             'sha256': sha256_file(tc_path),
         }
+    rd_info = {'present': False, 'bytes': 0, 'sha256': None}
+    if has_ramdisk:
+        rd_size = rd_path.stat().st_size
+        if rd_size <= 0 or rd_size > RAMDISK_LIMIT:
+            raise PayloadError(
+                f'RAMDisk sidecar size {rd_size} out of bounds (1..{RAMDISK_LIMIT})'
+            )
+        rd_info = {
+            'present': True,
+            'bytes': rd_size,
+            'sha256': sha256_file(rd_path),
+        }
     toml_info = verify_unixnu_toml(
         payload_dir / PAYLOAD_REL_TOML,
         expected_cmdline=expected_cmdline,
         require_single_core=require_single_core,
+        expect_initrd=has_ramdisk,
     )
     kernel_info = parse_macho_arm64(payload_dir / PAYLOAD_REL_KERNEL)
     adt_info = verify_adt_file(
@@ -679,12 +736,16 @@ def verify_payload_dir(
         dram_size=dram_size,
         owned_window=owned_window,
         expect_trustcache=has_trustcache,
+        expect_ramdisk=has_ramdisk,
         require_os_adt=require_os_adt,
     )
     sums_info = verify_sha256sums(payload_dir)
     tc_info['adt_placeholder_present'] = adt_info['trustcache_placeholder_present']
     tc_info['adt_placeholder_valid'] = adt_info['trustcache_placeholder_valid']
     tc_info['consistent'] = True
+    rd_info['adt_placeholder_key'] = adt_info['ramdisk_placeholder_key']
+    rd_info['adt_placeholder_valid'] = adt_info['ramdisk_placeholder_valid']
+    rd_info['consistent'] = True
     return {
         'payload_dir': str(payload_dir),
         'verified': True,
@@ -692,6 +753,7 @@ def verify_payload_dir(
         'kernel': kernel_info,
         'adt': adt_info,
         'trustcache': tc_info,
+        'ramdisk': rd_info,
         'sha256sums': sums_info,
     }
 
@@ -702,6 +764,9 @@ def generate_staging_adt(
     dram_size: int,
     owned_window: int,
     merge_os_adt: bool = False,
+    has_trustcache: bool = False,
+    has_ramdisk: bool = False,
+    packed_ramdisk: bool = False,
 ) -> bytes:
     """在不改动仓库文件的前提下编译临时单段 DRAM DTS 并调用 UniXNU 生成 ADT。"""
     if not 0x10000000 <= owned_window <= 0x400000000 or owned_window % 0x200000:
@@ -731,6 +796,8 @@ def generate_staging_adt(
     temp_payload = dict(config['payload'])
     temp_payload['dram_size'] = hex(dram_size)
     temp_payload['adt'] = {'owned_memory_size': hex(owned_window)}
+    if packed_ramdisk:
+        temp_payload['adt']['packed_data_ramdisk'] = True
     temp_config['payload'] = temp_payload
     dts = (BOARD / 'dts/lubancat4.dts').read_text(encoding='utf-8')
     dts += f'''
@@ -749,7 +816,7 @@ def generate_staging_adt(
             input=dts.encode('utf-8'),
             check=True,
         )
-        return generate(dtb, temp_config)
+        return generate(dtb, temp_config, data=has_ramdisk, trust=has_trustcache)
 
 
 def build_offline_fat_image(payload_dir: Path, image_path: Path, cat_root: Path, label: str, size_mib: int) -> dict:
@@ -809,14 +876,38 @@ def build_payload(
     fat_label: str = 'LBC4DIAG',
     require_single_core: bool = True,
     merge_os_adt: bool = False,
+    trustcache_path: Path | None = None,
+    ramdisk_path: Path | None = None,
+    packed_ramdisk: bool = False,
 ) -> dict:
     validate_board_draft()
     validate_cmdline(cmdline, require_single_core=require_single_core)
+    if packed_ramdisk and ramdisk_path is None:
+        raise PayloadError('--packed-ramdisk requires --ramdisk')
     source_kernel_info = parse_macho_arm64(kernel_path)
+    if trustcache_path is not None:
+        if not trustcache_path.is_file() or trustcache_path.stat().st_size <= 0 or trustcache_path.stat().st_size > TRUSTCACHE_LIMIT:
+            raise PayloadError(f'invalid --trustcache file: {trustcache_path}')
+    if ramdisk_path is not None:
+        if not ramdisk_path.is_file() or ramdisk_path.stat().st_size <= 0 or ramdisk_path.stat().st_size > RAMDISK_LIMIT:
+            raise PayloadError(f'invalid --ramdisk file: {ramdisk_path}')
     adt_blob = generate_staging_adt(
-        cat_root, dram_base, dram_size, owned_window, merge_os_adt=merge_os_adt
+        cat_root,
+        dram_base,
+        dram_size,
+        owned_window,
+        merge_os_adt=merge_os_adt,
+        has_trustcache=trustcache_path is not None,
+        has_ramdisk=ramdisk_path is not None,
+        packed_ramdisk=packed_ramdisk,
     )
-    toml_text = render_unixnu_toml(cmdline, title=title, confirm=confirm, include_tools=include_tools)
+    toml_text = render_unixnu_toml(
+        cmdline,
+        title=title,
+        confirm=confirm,
+        include_tools=include_tools,
+        initrd='Payloads/scratch-data.img' if ramdisk_path is not None else None,
+    )
     check_toml_c_subset(toml_text)
 
     out_dir = Path(out_dir)
@@ -828,6 +919,10 @@ def build_payload(
 
     shutil.copyfile(kernel_path, payloads_dir / 'kernel.macho')
     (payloads_dir / 'kernel.macho.adt').write_bytes(adt_blob)
+    if trustcache_path is not None:
+        shutil.copyfile(trustcache_path, payload_dir / PAYLOAD_REL_TRUSTCACHE)
+    if ramdisk_path is not None:
+        shutil.copyfile(ramdisk_path, payload_dir / PAYLOAD_REL_RAMDISK)
     (payload_dir / PAYLOAD_REL_TOML).write_text(toml_text, encoding='utf-8', newline='\n')
     for path in [payload_dir, *payload_dir.rglob('*')]:
         os.utime(path, (FAT_EPOCH, FAT_EPOCH))
@@ -898,6 +993,9 @@ def main():
                         help='合并锁定 OS profile 的 [adt] 字段（含 crypto-hash-method 与 amfi-only-platform-code）')
     parser.add_argument('--require-os-adt', action='store_true',
                         help='--verify-only 时强制校验 OS profile [adt] 字段')
+    parser.add_argument('--trustcache', type=Path, help='可选 kernel.macho.trustcache 附件路径')
+    parser.add_argument('--ramdisk', type=Path, help='可选 scratch-data.img RAMDisk 附件路径')
+    parser.add_argument('--packed-ramdisk', action='store_true', help='在 ADT 中使用 PackedRAMDisk 占位')
     parser.add_argument('--fat-image', action='store_true', help='额外生成离线 FAT 镜像文件')
     parser.add_argument('--fat-size-mib', type=int, default=64)
     parser.add_argument('--fat-label', default='LBC4DIAG')
@@ -940,6 +1038,9 @@ def main():
             fat_size_mib=args.fat_size_mib,
             fat_label=args.fat_label,
             merge_os_adt=args.merge_os_adt,
+            trustcache_path=args.trustcache,
+            ramdisk_path=args.ramdisk,
+            packed_ramdisk=args.packed_ramdisk,
         )
     except (PayloadError, OSError, subprocess.CalledProcessError, ValueError) as error:
         print(f'FAIL diag payload: {error}', file=sys.stderr)

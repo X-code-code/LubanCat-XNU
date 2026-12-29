@@ -201,6 +201,16 @@ ARMCPU_IRQ_ERROR_RE = re.compile(
 TIMER_IRQ_PROBE_RE = re.compile(
     r'^\s*CAT_TIMER_IRQ\s+cpu=(\d+)\s+intid=(\d+)\s+count=(\d+)(?=\s|$)'
 )
+DSI0_UEFI_RE = re.compile(r'\[DSI0\]|final DSI-Link bandwidth|\bMIPI0\b|\b1024x600\b|DetectDisplays:')
+GOP_VIDEO_RE = re.compile(r'^DARWINBOOT:\s+video\s+base=(0x[0-9a-fA-F]+)(.*)$')
+XNU_DISPLAY_RE = re.compile(r'GopFramebuffer|NativeLegacyDisplay|IOMobileFramebuffer|IOSurfaceRoot|evb10-shot')
+BSD_ROOT_RE = re.compile(r'^BSD root:\s*(.+)$')
+RAMDISK_LOG_RE = re.compile(r'RAMDisk|PackedRAMDisk|\bmd0\b|root-matching')
+LAUNCHD_RE = re.compile(r'Executing\s+/sbin/launchd|com\.apple\.xpc\.launchd|launchd\[\d+\]:', re.I)
+GUI_COMPOSITOR_RE = re.compile(r'\b(?:backboardd|WindowServer|IOMobileFramebuffer)\b')
+SPRINGBOARD_RE = re.compile(r'\bSpringBoard\b')
+TOUCH_INPUT_RE = re.compile(r'Goodix|GT911|Evb10Touch|NativeHidInput|IOHIDDigitizer', re.I)
+USB_HID_RE = re.compile(r'Rk3588Xhci|IOUSBHost|opi5-usb|usb.*(?:keyboard|mouse|hid)', re.I)
 
 FAULT_TABLE = [
     {
@@ -324,6 +334,16 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
     armcpu_irq_errors = []
     timer_irq_probes = []
     panic_lines = []
+    dsi0_uefi_lines = []
+    gop_video_lines = []
+    xnu_display_lines = []
+    bsd_root_lines = []
+    ramdisk_lines = []
+    launchd_lines = []
+    gui_compositor_lines = []
+    springboard_lines = []
+    touch_input_lines = []
+    usb_hid_lines = []
 
     for lineno, line in enumerate(lines, 1):
         if not line:
@@ -452,6 +472,28 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
 
         if stages['panic_or_exception'] and stages['panic_or_exception'][-1]['line'] == lineno:
             panic_lines.append(lineno)
+
+        if DSI0_UEFI_RE.search(line):
+            dsi0_uefi_lines.append({'line': lineno, 'text': line[:220]})
+        m_vid = GOP_VIDEO_RE.match(line)
+        if m_vid:
+            gop_video_lines.append({'line': lineno, 'base': m_vid.group(1), 'text': line[:220]})
+        if XNU_DISPLAY_RE.search(line):
+            xnu_display_lines.append({'line': lineno, 'text': line[:220]})
+        if BSD_ROOT_RE.match(line):
+            bsd_root_lines.append({'line': lineno, 'text': line[:220]})
+        if RAMDISK_LOG_RE.search(line):
+            ramdisk_lines.append({'line': lineno, 'text': line[:220]})
+        if LAUNCHD_RE.search(line):
+            launchd_lines.append({'line': lineno, 'text': line[:220]})
+        if GUI_COMPOSITOR_RE.search(line):
+            gui_compositor_lines.append({'line': lineno, 'text': line[:220]})
+        if SPRINGBOARD_RE.search(line):
+            springboard_lines.append({'line': lineno, 'text': line[:220]})
+        if TOUCH_INPUT_RE.search(line):
+            touch_input_lines.append({'line': lineno, 'text': line[:220]})
+        if USB_HID_RE.search(line):
+            usb_hid_lines.append({'line': lineno, 'text': line[:220]})
 
         if any(tok in line for tok in ('ESR', 'FAR', 'ELR', 'panic', 'Panic', 'Synchronous Exception', 'Data Abort', 'Instruction Abort')):
             rec = {'line': lineno, 'text': line[:220]}
@@ -637,6 +679,31 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
             'trustcache': trustcache_diag,
             'post_trustcache_checkpoints': post_trustcache_diag,
             'interrupt_and_timer': interrupt_and_timer_diag,
+            'display_and_gop': {
+                'dsi0_uefi_lines': dsi0_uefi_lines,
+                'gop_video_lines': gop_video_lines,
+                'xnu_display_lines': xnu_display_lines,
+                'dsi0_panel_prepared': any('EBF410173V1RQ' in h['text'] or 'Panel power/reset/backlight enabled' in h['text'] for h in dsi0_uefi_lines),
+                'dsi_link_configured': any('final DSI-Link bandwidth' in h['text'] for h in dsi0_uefi_lines),
+                'gop_nonzero_base': any(int(h['base'], 16) != 0 for h in gop_video_lines),
+            },
+            'root_and_userspace': {
+                'bsd_root_lines': bsd_root_lines,
+                'ramdisk_lines': ramdisk_lines,
+                'launchd_lines': launchd_lines,
+                'gui_compositor_lines': gui_compositor_lines,
+                'springboard_lines': springboard_lines,
+                'bsd_root_seen': bool(bsd_root_lines),
+                'launchd_seen': bool(launchd_lines),
+                'gui_compositor_seen': bool(gui_compositor_lines),
+                'springboard_seen': bool(springboard_lines),
+            },
+            'input_devices': {
+                'touch_lines': touch_input_lines,
+                'usb_hid_lines': usb_hid_lines,
+                'touch_seen': bool(touch_input_lines),
+                'usb_hid_seen': bool(usb_hid_lines),
+            },
             'wdt_window_seconds': wdt_window_s,
             'wdt_reset_events': wdt_reset_events,
             'post_handoff_resets': post_handoff_resets,
