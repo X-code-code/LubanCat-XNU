@@ -378,6 +378,21 @@ class XnuSerialDiagTests(unittest.TestCase):
         self.assertFalse(it['first_timer_irq_observed'])
         self.assertFalse(it['recurring_timer_irq_observed'])
 
+        r10_adt_path = ROOT / 'logs/uart-xnu-diag-20261229-172850-069.log'
+        if r10_adt_path.is_file():
+            r10 = MOD.diagnose_serial_file(r10_adt_path)
+            self.assertIn('F08_EARLY_PANIC', r10['matched_fault_ids'])
+            self.assertIn('F10_NO_ROOT_DEVICE', r10['matched_fault_ids'])
+            self.assertEqual(r10['details']['trustcache']['runtime_init_result'], 'passed_or_skipped_to_next_step')
+            self.assertEqual(r10['details']['trustcache']['static_cache_status'], 'missing_zero_length')
+            cp10 = r10['details']['post_trustcache_checkpoints']
+            self.assertEqual(cp10['highest_state'], 'PE_lockdown_iokit_passed')
+            self.assertIsNotNone(cp10['kernel_do_post_done_line'])
+            for step in ('trust_cache_init', 'OSKextRemoveKextBootstrap', 'machine_lockdown', 'PE_lockdown_iokit'):
+                self.assertTrue(cp10['steps'][step]['entered'])
+                self.assertTrue(cp10['steps'][step]['passed'])
+            self.assertFalse(r10['details']['interrupt_and_timer']['first_timer_irq_observed'])
+
 
 if __name__ == '__main__':
     unittest.main()

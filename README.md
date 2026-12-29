@@ -2,7 +2,7 @@
 
 在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。
 
-**【实机验证】单核原生 XNU 23.6.0 已连续 3 轮执行：`r10` 预链接候选已加载原版 Apple `corecrypto`（19/19 自检 `69 ms`）与 `AppleImage4`（`mpo_policy_init` 注册钩子），止于缺失 `/chosen/crypto-hash-method`。** 【主机验证】已补合并 OS profile `[adt]` 并通过 `r10-adt` 载荷验收（见 [docs/38](docs/38-r10-first-prelinked-boot-and-os-adt.md)），待批准后上板。板级草稿不可直接烧录。
+**【实机验证】单核原生 XNU 23.6.0 已连续 4 轮推进：`r10-adt` 已加载原版 `corecrypto`（`69 ms`）、`AppleImage4`、`AMFI`、`Sandbox`、`APFS`，越过 `trust_cache_init`/`OSKextRemoveKextBootstrap`/`machine_lockdown`/`PE_lockdown_iokit` 进入 `bsd_init` 并完成 `60 s` 等待，止于无根盘预期停点 `Failed to mount root device`（见 [docs/39](docs/39-r10-adt-bsd-init-and-root-wait.md)）。** 下一步评估 RAM 根盘与静态 TrustCache（或审阅 `Rk3588Emmc`）。板级草稿不可直接烧录。
 
 ## 快速入口
 
@@ -52,6 +52,7 @@
 - [36 第 10 轮离线与真实 21H461 预链接验证](docs/36-r10-offline-prelink.md)
 - [37 单核启动诊断分层、TrustCache 附件一致性与首个定时器中断观测方案](docs/37-single-core-diagnostics-and-timer-observation.md)
 - [38 `r10` 首次实机启动（corecrypto 69 ms + AppleImage4）与 OS-ADT 缺项修复](docs/38-r10-first-prelinked-boot-and-os-adt.md)
+- [39 `r10-adt` 第四次实机启动：越过 `PE_lockdown_iokit` 进入 `bsd_init` 与等待根盘](docs/39-r10-adt-bsd-init-and-root-wait.md)
 
 ## 约束提醒
 

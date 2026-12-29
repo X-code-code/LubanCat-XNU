@@ -511,7 +511,7 @@ def diagnose_serial_text(text: str, source: str = '<text>') -> dict:
         matched_faults.append('F07_WATCHDOG_RESET')
     if stages['panic_or_exception']:
         matched_faults.append('F08_EARLY_PANIC')
-    if any('Waiting for root' in h['text'] or 'cannot mount root' in h['text'].lower() for h in stages['root_mount']):
+    if any('waiting for root' in h['text'].lower() or 'cannot mount root' in h['text'].lower() for h in stages['root_mount']):
         matched_faults.append('F10_NO_ROOT_DEVICE')
 
     def has_intervening_panic(start_line: int, end_line: int) -> bool:

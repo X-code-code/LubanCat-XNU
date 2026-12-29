@@ -1,5 +1,16 @@
 # 项目状态
 
+## 2026-12-29 `r10-adt` 第四次实机启动：越过 `AppleImage4`/`AMFI`/`PE_lockdown_iokit` 到达 `bsd_init` 与等待根盘
+
+- 【实机验证】按用户批准将 `r10-adt` 的 `kernel.macho.adt`（`13,696` B，`3edbbf3e…9f35`）与 `unixnu.toml`（`831` B，`afbf0c83…649b`）部署至 `/boot/firmware/EFI/UniXNU/`（保留既有 `kernel.macho` `01e51df2…36ab`），`orig-242` `242/242`、`SHA256SUMS` `3/3`、`TOTAL=247` 全部通过；完整捕获 `logs/uart-xnu-diag-20261229-172850-069.log`（`426,434` B，`5,859` 行）：
+  - **全部安全扩展加载注册**：`corecrypto`（19/19 `FIPSPOST_KEXT`，`69 ms`）→ `AppleImage4 v6.3.0`（`crypto-hash-method` panic 消失）→ `AMFI`（`queried model name from device tree: iPad7,1`、`Booted in a VM`、`Enabling developer mode`）→ `Sandbox`（Seatbelt）。
+  - **全部 `trust_cache_init` 后置检查点通过**：`no external trust caches found (segment length is zero)` → `OSKextRemoveKextBootstrap` → `machine_lockdown`（`kernel_do_post - done`）→ `PE_lockdown_iokit` → `bsd_init`。
+  - **进入完整 BSD 内核初始化**：`CoreAnalyticsHub`、`MAC Framework`、`mbinit [64 MB]`、`DLIL` SUM16、`Skywalk` 18/18 自检、`lo0` 线程调度、`AppleFSCompressionTypeZlib`、`com.apple.filesystems.apfs v2236.140.6`、`IOSurfaceRoot::installMemoryRegions()`；`ArmCpu` 注册单核 `cpu_number 0`（印证旧 `interrupt-controller` 提示不影响 `/arm-io/intc`）。
+  - **抵达预期无根盘终点**：`Couldn't alloc class "NativeEmmc"` → `Waiting on <IOMedia / Apple_HFS>` → `Still waiting for root device`（`Boot: 0x6b324e1a` → `Calendar: 0x6b324e56`，精确等待 `60 s`）→ `panic(cpu 0 caller 0xfffffff00797c5b0): Failed to mount root device @IOKitBSDInit.cpp:984`；随后 `t=64s` 立即复位回原 Ubuntu（SSH 在线，`TOTAL=247`）。
+- 【主机验证】修正 [diagnose_xnu_serial.py](scripts/remote/diagnose_xnu_serial.py) `F10_NO_ROOT_DEVICE` 大小写匹配（`Still waiting for root device`），回放命中 `['F08_EARLY_PANIC', 'F10_NO_ROOT_DEVICE']`、`highest_state='PE_lockdown_iokit_passed'`、`static_cache_status='missing_zero_length'`；60 s 超时与线程调度【技术推测】暗示 PPI 27 工作，但未加 `CAT_TIMER_IRQ` 探针前保持 `first_timer_irq_observed=false`。详见 [docs/39](docs/39-r10-adt-bsd-init-and-root-wait.md)。
+- 【策略更新】已在 [AGENTS.md](AGENTS.md) 记录开发板合理范围内 `root`/`sudo` 授权，但未写入明文密码（遵守不落盘约定，仅在当前会话内存管道使用）。
+- 【尚未确认】下一步聚焦：RAM 根盘与静态 TrustCache（或审阅 `Rk3588Emmc` `< 4 GiB` 非破坏方案）、独立受限 DW WDT keeper（`89.5 s` 窗口）、以及后续多核 `sheng-smp=1` 验证。
+
 ## 2026-12-29 `r10` 首次实机启动（原版 corecrypto 69 ms + AppleImage4 加载）与 OS-ADT 修复
 
 - 【实机验证】按用户批准将 `r10` 候选载荷（`51,007,488` B `kernel.macho` `01e51df2…36ab` + `kernel.macho.adt` `2f91e7aa…1734` + `unixnu.toml` `7dc46cf7…e752`）部署至板端 `/boot/firmware/EFI/UniXNU/`，`orig-242` 242/242 与 `SHA256SUMS` 3/3 全部通过、`TOTAL=247`；捕获 `logs/uart-xnu-diag-20261229-171911-449.log`（`422,289` B）：
