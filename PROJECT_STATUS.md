@@ -1,5 +1,16 @@
 # 项目状态
 
+## 2026-12-29 第二次实机验证：`r9` 封装版 `source` 内核通过全部 19 项 FIPSPOST（217 ms），精确停于预期 `image4 interface not available`
+
+- 【实机验证】按用户批准将 `r9` 封装版 `source` 载荷（`artifacts/mach.development.bcm2837.unstripped` `18,468,296` B `7be9db50...88f0` + `kernel.macho.adt` `0ee15bf2...f4fa` + `unixnu.toml` `7189c893...ce96`［含 `kt_fixed_zones=120`］）替换写入 `/boot/firmware/EFI/UniXNU/`；部署后 `3/3` 新文件、原有 **`242/242`** 文件全部一致、`TOTAL=247`。
+- 【实机验证】`COM7` 完整捕获 `logs/uart-xnu-diag-20261229-162035-611.log`（`421,360` B，`5,770` 行）：
+  - `DarwinBoot` 交接：`va=0xFFFFFFF007004000 pa=0x41004000 args=0x42278000 entry=0x414285B8 owned=0x80000000`，`CurrentEL 1`、`ID_AA64MMFR0_EL1=0x101122`。
+  - **`kt_fixed_zones=120` 彻底跨过 `kalloc.c:1779`**：依次通过阶段 `4 → 5 → 6 → 7 → 12 → 13 → 14 → 15 → 16`（含 `zalloc`、`PMAP_ACTIVATE_KERNEL`、`machine_init`、`clock_init`、`task_init`/`thread_init`、`kdp_init`、`sysctl`、`PE_init_iokit`、`IONVRAM` 8,192 B proxy、`early_boot`、`lockdown_mode: off`、`mac_policy_initmach`、`vnguard_policy_init`、`dtrace_early_init`）。
+  - **`corecrypto_kext_start` 与全部 19 项 `FIPSPOST_KEXT` v14.0 自检在 RK3588S 实机全部 `PASSED`（合计 `217 ms`）**：`hmac`、`integrity`（124 ms）、`indicator`、`aes_ecb`、`aes_cbc`、`rsa_sig`（14 ms）、`ecdsa`（33 ms）、`ecdh`（1 ms）、`aes_ccm`、`aes_cmac`、`hkdf`、`pbkdf`（29 ms）、`drbg_hmac`、`kdf_ctr`、`kdf_ctr_cmac`、`aes_gcm`、`aes_xts`、`tdes_ecb`、`drbg_ctr`，最后打印 `corecrypto_kext_start completed successfully`。
+  - **精确命中 `r9` 静态审计预测的首个确定性阻断**：`kernel_bootstrap: trust_cache_init` → `panic(cpu 0 caller 0xfffffff0077683a0): image4 interface not available @kern_trustcache.c:472`，输出完整 Paniclog v14（`Kernel UUID: 16FC56D1-E658-3F10-8030-8AA6B0B7E95E`、Zone info、`backtrace`），随后 `MACH Reboot` 并在约 `t=26s` 重新进入 `DDR`/`SPL`/`BL31` 自动启动回原 Ubuntu。
+- 【技术推测】`r2` 在 `zalloc` panic 后等满约 89 s 由 DW WDT 复位，而 `r9` 在 `t=26s`（panic 后约 23 s，或含串口刷写延迟后立即）重启，疑似已过 `PE_init_iokit` 注册了 `PE_halt_restart` / PSCI reset 路径（尚未逐符号核实）。
+- 【当前受阻】当前唯一明确阻断推进至 `bsd_init` / 用户态的是 **TrustCache 缺少真实 Image4/AMFI 接口提供者**（`kern_trustcache.c:472`），同时无 `Rk3588Emmc`/RAM 根盘与独立看门狗 keeper。
+
 ## 2026-12-29 首次 LubanCat-4 V1 原生 XNU 23.6.0 实机启动（到达 `zalloc` 阶段）
 
 - 【实机验证】按用户批准向 `/boot/firmware/EFI/UniXNU/` 新增 3 个文件（`unixnu.toml`、`Payloads/kernel.macho`［`r2` 裸 `prelinked` `17cbdaee...73d0310`］、`Payloads/kernel.macho.adt`［`d638d65c...f0`］）；部署后 `/boot/firmware` 共 `247` 文件，新增 `3/3`、`uefi-launcher.img`/`CatintoshProbe.efi` 及原有 **`242/242`** 文件 SHA-256 全部通过，零覆盖。
