@@ -1,5 +1,11 @@
 # 项目状态
 
+## 2026-12-29 第 1 轮：XNU 完整工作树与 71 项补丁逐项验证
+
+- 【主机验证】在未改动现有稀疏 `third_party/xnu-ipados` 的前提下，从 `incoming/xnu-d8b80295118ef25ac3a784134bcf95cd8e88109f.bundle`（`18,117,880` B，SHA-256 `56ba2e52...b2657d1`）在独立新目录恢复锁定 `xnu-10063.141.1`（`d8b8029...`）完整跟踪树：`5,178` 个文件、`73,743,277` B，树 ID `4a516c20160a996d0fc79a9d039c4c41450032b1`，起始干净、`git fsck --full --strict` rc=0、逐文件 blob 校验 0 不一致。历史为浅克隆边界（bundle 缺父提交），不影响完整树/blob。
+- 【主机验证】用 UniXNU 真实解析器复算：LubanCat-4 71 项（`arch=56 / soc=12 / os=3 / device=0`），Orange Pi 5 78 项（`device=7`）；前 71 项路径/层/SHA-256 逐项一致，参考板追加 7 个设备补丁（非独立：共同修改 7 个文件，其中 `kern_exec.c` 被 2 个补丁先后修改）。
+- 【主机验证】新增 [scripts/remote/verify-xnu-patches.py](scripts/remote/verify-xnu-patches.py)，在干净树上按真实顺序 `git apply`：**71/71 实际成功**，首个失败无，未运行 0，fuzz 0，50 个 hunk 偏移（23 个补丁，最大 800 行），无 `.rej`/`.orig`/意外文件/不相关路径变更；两次独立重放完整工作树哈希与 `git diff --binary` 摘要一致（`268f41a1...7566b83802`）；参考板 78/78 亦成功。逐项清单见 [manifests/xnu-patches-lubancat4.tsv](manifests/xnu-patches-lubancat4.tsv)，报告见 [docs/18](docs/18-xnu-patch-verification.md)。仅证明补丁可应用/内容可重复，尚未证明可构建或可启动。
+
 ## 2026-12-29 后续任务交接
 
 - 【尚未确认】已为本机下一轮协作整理 8 轮纯软件任务，任务书位于 Git 忽略目录 `output/gemini-handoff-6913435.md`。首要目标为在独立完整 XNU 树重放实际补丁序列，再验证真实内核对象编译。本次只准备交接材料，未执行这些任务或访问开发板。

@@ -29,6 +29,7 @@
 - [15 ARM64 CPU 特性与特权级检测审计](docs/15-arm64-cpu-feature-audit.md)
 - [16 MMU 页粒度、地址宽度与 UniXNU 页表分析](docs/16-mmu-granule-analysis.md)
 - [17 ARM64e 与现代 macOS 硬件可行性定论](docs/17-arm64e-hardware-feasibility.md)
+- [18 XNU 完整工作树与 71 项补丁逐项重放验证](docs/18-xnu-patch-verification.md)
 
 ## 约束提醒
 
