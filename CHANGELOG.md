@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+- 完成 RK3588S（LubanCat-4 V1）ARM64 CPU 特性、Linux 6.1 EL0 `MRS` 过滤机制、MMU 4K/16K/64K 页粒度及 `arm64e` 硬件可行性深度审计，新增 [docs/15](docs/15-arm64-cpu-feature-audit.md)、[docs/16](docs/16-mmu-granule-analysis.md)、[docs/17](docs/17-arm64e-hardware-feasibility.md)；扩充只读特权级 UEFI 探针 [src/uefi_probe.c](src/uefi_probe.c) 并通过远端 AArch64 ELF / PE32+ / Mach-O 交叉编译校验。
 - 完成 [V1 首次只读勘测](docs/14-board-baseline.md)，记录存储重叠、启动脚本、CPU、内存和外设证据。补全采集脚本对运行树中非标准内存节点、Panthor、FIQ 调试串口和 DSI 的识别及回归测试。
 
 ## 2026-12-28

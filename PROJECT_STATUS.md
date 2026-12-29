@@ -1,5 +1,17 @@
 # 项目状态
 
+## 2026-12-29 ARM64 CPU 特性、MMU 页粒度与 ARM64e 硬件可行性深度核查
+
+- 【实机验证 / 源码确认】结合 Linux `v6.1` `arch/arm64/kernel/{cpufeature.c,cpuinfo.c}` 与板上只读接口（普通用户，未用 `root`、未加载模块、未重启或改配置），完整查明 EL0 `MRS` 过滤机制：
+  - `MIDR_EL1`（返回当前核真实值：`CPU0–3` Cortex-A55 `r2p0` `0x412fd050`，`CPU4–7` Cortex-A76 `r4p0` `0x414fd0b0`）与 `CTR_EL0`（`SCTLR_EL1.UCT=1` 硬件直通：A55 `0x94448004` VIPT，A76 `0x9444c004` PIPT，两簇均为 64 B 行长）为单核真实硬件值；全量采集保存在本机忽略目录 `output/cpuid-full-20261229-094001/`。
+  - `ID_AA64MMFR0_EL1` 在 EL0 返回 `0x00000111ff000000`、`MMFR1=0x0`、`MMFR2=0x0` 系 `FTR_HIDDEN` 字段填入 `safe_val` 所致，**绝不能据 EL0 读数误判页粒度支持**。
+  - `/proc/config.gz` 已开 `CONFIG_ARM64_PTR_AUTH=y`、`CONFIG_ARM64_BTI=y`、`CONFIG_ARM64_SVE=y`、`CONFIG_ARM64_MTE=y`（对应字段均为 `FTR_VISIBLE` 且 `FTR_STRICT`），`dmesg` 0 条 `SANITY CHECK` 告警且 `/proc/sys/kernel/tainted=4096`（仅 `TAINT_OOT_MODULE`，**`TAINT_CPU_OUT_OF_SPEC=0`**），证明 8 核在 EL2 启动期读取的 `FTR_STRICT` 字段不存在“大核支持、小核不支持”的异构差异；Linux `6.1` 标准只读接口即使在 `root` 下亦不导出原始 `ID_AA64*`。
+- 【ARM 官方资料确认】核对 Cortex-A55 TRM（`100442`，`r2p0`）与 Cortex-A76 TRM（`100798`，`r4p0`）：
+  - **不支持 `FEAT_PAuth`（`PACA=0, PACG=0`）与 `FEAT_BTI`（`BT=0`）**，亦无 `SVE`/`MTE`：**物理硅片硬阻断原生 `arm64e`（`iPadOS 27` 与现代 `macOS 27.3`）**；**`iPadOS 17.7.11`（`21H461`，`arm64`）无任何 CPU 架构阻碍**。
+  - **两簇 MMU 硬件复位值均为 `ID_AA64MMFR0_EL1 = 0x0000000000101122`**（同系参考板 EVB10 EL1 实机日志亦记录 `0x101122`）：**Stage 1 与 Stage 2 均原生支持 4 KiB（`TGran4=0x0`）、16 KiB（`TGran16=0x1`）、64 KiB（`TGran64=0x0`）页粒度**，`PARange=40-bit`（1 TiB），`VARange=48-bit`，`ASID=16-bit`（板上 `dmesg` 确认 `65536` entries）。工程主线继续锁定已由参考板验证的 **4 KiB 页模式**（`CONFIG_XNU_NATIVE_CS_HASH_CACHE=y`）。
+  - 同时确认板上 **LSE、PAN、UAO、VHE（进入 XNU 前由固件/从核桩降级至 EL1）、24 MHz Generic Timer、64 B Cache Line、GICv3 系统寄存器接口** 全部具备。详析见 [docs/15](docs/15-arm64-cpu-feature-audit.md)、[docs/16](docs/16-mmu-granule-analysis.md)、[docs/17](docs/17-arm64e-hardware-feasibility.md)。
+- 【主机验证】扩充只读 UEFI 诊断探针 [src/uefi_probe.c](src/uefi_probe.c)（涵盖 `MPIDR`/`MIDR`/`REVIDR`/`PFR0-1`/`ISAR0-2`/`MMFR0-2`/`DFR0`/`CTR`/`DCZID`/`CNTFRQ`/`SCTLR`/`TCR` 及 `CurrentEL==2` 条件读取 `EL2` 寄存器，零写入、零文件操作），远端 AArch64 ELF、`CatintoshProbe.efi`（`3,584` B，SHA-256 `bd6dbfa2...`）与 Mach-O 目标格式校验全部通过；本板 UEFI 特权级直读留待后续外部介质启动阶段执行。
+
 ## 2026-12-29 PACA、PACG、BTI 自测
 
 - 【实机验证】Linux 6.1.118 下，CPU 0–7 逐核绑定后执行用户态 MRS 查询。MIDR 与各核 sysfs 一致，AES 阳性对照通过。Linux 提供的 APA、API、GPA、GPI、APA3、GPA3、BT 均为 0，和 getauxval 结果一致。当前 Linux 用户态不可用这三项能力。记录见[勘测报告](docs/14-board-baseline.md)，脚本和原始输出仅在本机 `output/cpuid-20261229-093042/`。

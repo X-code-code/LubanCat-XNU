@@ -26,6 +26,9 @@
 - [12 XNU Linux 工具链评估与搭建](docs/12-xnu-linux-toolchain.md)
 - [13 LubanCat-4 板级适配雏形设计](docs/13-lubancat-board-port.md)
 - [14 LubanCat-4 V1 首次只读勘测](docs/14-board-baseline.md)
+- [15 ARM64 CPU 特性与特权级检测审计](docs/15-arm64-cpu-feature-audit.md)
+- [16 MMU 页粒度、地址宽度与 UniXNU 页表分析](docs/16-mmu-granule-analysis.md)
+- [17 ARM64e 与现代 macOS 硬件可行性定论](docs/17-arm64e-hardware-feasibility.md)
 
 ## 约束提醒
 
