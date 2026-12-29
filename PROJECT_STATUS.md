@@ -2,6 +2,11 @@
 
 **项目最终目标为 macOS。** 按原始交接说明，iPadOS 17.7.11 是阶段性实验，用来验证 XNU、驱动和 `arm64` 用户态。【实机验证】Run #12 已运行八核 XNU 和 iPadOS 恢复环境。【源码确认】[docs/17](docs/17-arm64e-hardware-feasibility.md) 所评估的 macOS 目标依赖 `arm64e` 指针认证，本板缺少对应硬件支持。尚未跑通 macOS，后续需单独评估目标版本与二进制兼容性。
 
+## 2026-12-29 XNU 与 macOS（含 Sonoma 14）兼容性、图形桌面专题研究与离线工具
+
+- 【源码确认 + 官方文档记录 + 当前受阻】交付 [docs/research-macos/](docs/research-macos/REVIEW_SUMMARY.md) 全套 8 篇报告（`01`–`07` + `REVIEW_SUMMARY.md`）：确认 `macOS 14.6 Sonoma` 与当前 `iPadOS 17.7.11` 共享 `Darwin 23.6.0` / `xnu-10063.141.1`，但全系列 Apple Silicon 官方 `macOS 11–27.3` 系统层均为 `arm64e`（`FEAT_PAuth`），受 RK3588S 硬件缺 PAC 阻断；完成 `xnu-10063.141.1` 定量扫描（`XNU_TARGET_OS_OSX` `146` 文件/`851` 命中、`ptrauth_calls` `60`/`303`、`IOUserServer` `13`/`170`）、`macos-machine-config.patch` 增量核对、`WindowServer`/`IOMobileFramebufferLegacy`/`MaliMetal` 差异评估及 5 项下一轮实验建议。
+- 【主机验证】新增纯标准库只读离线分析工具 [tools/macos_research/](tools/macos_research/cli.py) 与单元测试 [tests/test_macos_research.py](tests/test_macos_research.py)（`8/8` 通过），并只读解析本地 `r13b/kernel.macho`（`arm64`、非 PAC、`10063.141.1.0.0`、`iOS 17.0`）。未触板、未下 IPSW、未改签名、未推送 GitHub。
+
 ## 2026-12-29 macOS 无板联测
 
 - 【主机验证】隔离工作站在 `07a73eb` 通过 `check-macos-storage.py` 四组合成用例及 `make -j6 check`（Python 128 通过、2 跳过），本机串口诊断 15/15。真实打包器与 eMMC 驱动解析器支持 `SystemOS → App → OS` 发布顺序，尚未验证 macOS 实际启动。

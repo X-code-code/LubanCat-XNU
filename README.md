@@ -58,6 +58,12 @@
 - [42 `r11`/`r12` 四轮实机突破：DSI0 GOP、真实 TrustCache、APFS 挂载与 `launchd`/`restored_external` 用户态启动](docs/42-r11-r12-dsi0-trustcache-apfs-launchd.md)
 - [43 `r13` 实机验证：受限 DW 看门狗保活、`IOMobileFramebufferLegacy` 上线及存储/触控/多核路线审计](docs/43-r13-wdt-keeper-display-and-storage-plan.md)
 - [44 Run #12（`r13c-smp`）：LubanCat-4 V1 全部 8 核 SMP 实机上线验证](docs/44-r13c-8core-smp-live-verification.md)
+
+### macOS 兼容性与图形桌面专题研究
+
+- [验收摘要（REVIEW_SUMMARY）](docs/research-macos/REVIEW_SUMMARY.md)
+- [01 macOS 版本矩阵](docs/research-macos/01-macos-version-matrix.md) · [02 ARM64 兼容性](docs/research-macos/02-macos-arm64-compatibility.md) · [03 XNU ABI 差异](docs/research-macos/03-xnu-macos-abi-gap.md) · [04 用户空间依赖](docs/research-macos/04-macos-userspace-dependencies.md) · [05 图形桌面链路](docs/research-macos/05-macos-graphics-bringup.md) · [06 移植路线图](docs/research-macos/06-macos-porting-roadmap.md) · [07 证据与参考索引](docs/research-macos/07-evidence-and-references.md)
+- 离线只读分析工具：[tools/macos_research/](tools/macos_research/cli.py)（测试：`tests/test_macos_research.py`）
 - [45 r14 板载 eMMC 备份与完整系统镜像验收](docs/45-r14-emmc-backup-and-root-review.md)
 
 ## 约束提醒
