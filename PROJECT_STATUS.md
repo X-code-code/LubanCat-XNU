@@ -1,5 +1,15 @@
 # 项目状态
 
+## 2026-12-29 `r11`/`r12` 四轮实机突破：DSI0 GOP、3 模块 TrustCache、APFS `md0s1` 与 `launchd`/`restored_external` 原生用户态
+
+- 【实机验证】完成 Run #5–#8 实机 `COM7` 串口验证（详见 [docs/42](docs/42-r11-r12-dsi0-trustcache-apfs-launchd.md)，未改 `boot.scr`/GPT/分区/原版 `uefi-launcher.img`，未推送 GitHub）：
+  - **Run #5（`uefi-launcher-dsi0.img`）**：`MIPI0` `vp2` `1024×600p60`、`344460 Kbps×4`（相对 Linux `dmesg` `344453` 偏差 `0.002%`）、`[DSI0] Panel power/reset/backlight enabled` 与 `UniXNU` `1024×600` 菜单成功，键 `3` 正常重启回 Ubuntu。因远程操作，面板肉眼可见亮度/画面仍为【尚未确认】。
+  - **Run #6（`pkg-tc-only`）**：GOP 交接 `base=0xEE480000`、`1024×600`、`row=4096`、`32bpp`；真实 `21H461` 外部 TrustCache `2/2` 加载成功；无根盘按预期止于 `IOKitBSDInit.cpp:984`。
+  - **Run #7（`pkg-ramroot-serial`）**：`176 MiB` `RestoreRamDisk.apfs.img` 挂载 `md0` 后于 `/sbin/launchd` 报 `errno 8`（`ENOEXEC`）`@kern_exec.c:8264`；【主机验证 + 源码确认】排除架构与 `decmpfs`（`268` 个资源叉 Mach-O 均为普通 `arm64`，`/sbin/launchd` `561,856` B 位于 `StaticTrustCache`，仅 `228/268` 需 `RestoreTrustCache`），根因为 `r10` 内核开启了 `CONFIG_XNU_SOURCE_MOCKFS=y` 抢占 `apfs` 并把 `/sbin/launchd` 映射到 `md0` 偏移 `0` 的 APFS 头。
+  - **Run #8（`r12-nomockfs-tc3`）**：在隔离目录 `experiments/r12-nomockfs/` 以 `XNU_SOURCE_MOCKFS=0` 重建并预链接 `kernel-nomockfs.macho`（`51,015,680` B，`b28406ac…8d17`，`_mockfs_*` 全移除），追加 Apple 签名 `RestoreTrustCache.bin`（267 项无损 v1→v2 容器封装，零伪造哈希，`ValidTrustCaches(67792)=1`）形成 `21H461-trustcache-with-restore.bundle`（`67,792` B，`abff642e…ecfa`）。实机在**不传 `amfi_get_out_of_my_way=1` 或 `amfi_allow_any_signature=1`** 下完成：`3/3` TrustCache 加载 → `apfs_vfsop_mountroot` 挂载 `md0s1` → `/sbin/launchd`（`libignition-56~62436`）→ `xpcproxy[3]` → `restored_external[3]/[6]`（监听 `[::]:5000`/`[::]:62078`）→ `MAIN:[0x040E] enable_usb`；**全程无 kernel panic**，稳定运行满 `89.5 s` 后由 DW WDT 复位回 Ubuntu 启动流程（`diagnose_xnu_serial.py`：`highest_stage='XNU userspace'`、`F07_WATCHDOG_RESET`）。实测印证显示缺口：`unable to get display list` / `unable to get framebuffer`。
+- 【尚未确认】Run #8 末尾 Ubuntu 已引导至 `[4.386704]`，但后续两次 SSH 在 banner exchange 超时，板端在线状态待用户侧复查；板端 `~/cat-backup-r11-ramroot/` 已备份 `r11` 文件，`r12-nomockfs-tc3` 不影响默认 Ubuntu 启动。
+- 【下一步】独立受限 DW WDT keeper（消除 `89.5 s` 复位）、`GopFramebuffer`/`NativeLegacyDisplay` 显示注册（接管 `0xEE480000` `1024×600`）、独立确认后的非破坏 eMMC 存储方案（`< 4 GiB` ADMA2）、输入（`GT911`/USB HID）与主线 `lubancat4_defconfig` 是否切换 `CONFIG_XNU_SOURCE_MOCKFS=n`。
+
 ## 2026-12-29 `r11` 整晚主机闭环：DSI0 启动器、真实 `21H461` TrustCache/RAMDisk 载荷与支撑项审阅
 
 - 【主机验证】完成两项纯软件重大交付（未连接开发板、未占 COM7、未改 `boot.scr`/GPT/分区/eMMC、未推送 GitHub；工作站总占用 `16G / 100 GB`）：

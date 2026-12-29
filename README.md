@@ -2,7 +2,7 @@
 
 在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。
 
-**【实机验证】单核原生 XNU 23.6.0 已连续 4 轮推进：`r10-adt` 已加载原版 `corecrypto`（`69 ms`）、`AppleImage4`、`AMFI`、`Sandbox`、`APFS`，越过 `trust_cache_init`/`OSKextRemoveKextBootstrap`/`machine_lockdown`/`PE_lockdown_iokit` 进入 `bsd_init` 并完成 `60 s` 等待，止于无根盘预期停点 `Failed to mount root device`（见 [docs/39](docs/39-r10-adt-bsd-init-and-root-wait.md)）。** 下一步评估 RAM 根盘与静态 TrustCache（或审阅 `Rk3588Emmc`）。板级草稿不可直接烧录。
+**【实机验证】LubanCat-4 V1 已完成 8 轮原生 XNU 23.6.0 实机推进：Run #8（`r12-nomockfs-tc3`）在 `uefi-launcher-dsi0.img`（`MIPI0` `1024×600@60Hz` GOP `0xEE480000`）下加载 3/3 真实 `21H461` TrustCache，以 `apfs` 挂载 `176 MiB` `RestoreRamDisk.apfs.img`（`md0s1`），免禁用 AMFI/Sandbox 原生拉起 Apple 签名 `/sbin/launchd`（`libignition`）与 `restored_external`（抵达 `enable_usb`），全程无 panic 并稳定运行满 `89.5 s` DW WDT 窗口（见 [docs/42](docs/42-r11-r12-dsi0-trustcache-apfs-launchd.md)）。** 下一步聚焦 DW WDT 内核保活、`GopFramebuffer` 显示注册、非破坏 eMMC 存储方案与输入驱动。板级草稿不可直接烧录。
 
 ## 快速入口
 
@@ -55,6 +55,7 @@
 - [39 `r10-adt` 第四次实机启动：越过 `PE_lockdown_iokit` 进入 `bsd_init` 与等待根盘](docs/39-r10-adt-bsd-init-and-root-wait.md)
 - [40 LubanCat-4 V1 MIPI DSI0 屏幕参数勘测与独立 `uefi-launcher-dsi0.img` 构建](docs/40-dsi0-panel-and-uefi-launcher.md)
 - [41 `r11` 整晚闭环：苹果标与显示机制审计、真实 `21H461` IPSW/TrustCache/RAMDisk 载荷及支撑项审阅](docs/41-r11-overnight-ramroot-display-audit.md)
+- [42 `r11`/`r12` 四轮实机突破：DSI0 GOP、真实 TrustCache、APFS 挂载与 `launchd`/`restored_external` 用户态启动](docs/42-r11-r12-dsi0-trustcache-apfs-launchd.md)
 
 ## 约束提醒
 
