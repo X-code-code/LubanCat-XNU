@@ -74,7 +74,7 @@
 远端构建树与原始日志已保留在 `experiments/r2/`，可用下列命令重放核对报告（不修改构建树）：
 
 ```bash
-CAT_ROOT=/home/lzx/workspace/LubanCat-XNU
+CAT_ROOT=<REMOTE_ROOT>
 SNAP="$CAT_ROOT/snapshots/<本提交rev>"
 python3 -B "$SNAP/scripts/remote/verify-xnu-bootstrap.py" \
   --tree "$CAT_ROOT/experiments/r2/tree-lubancat4" \

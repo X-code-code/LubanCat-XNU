@@ -114,12 +114,12 @@
 在 Ubuntu 工作站上对当前快照执行（输出目录必须不存在或为空）：
 
 ```bash
-CAT_ROOT=/home/lzx/workspace/LubanCat-XNU
-SNAP=/home/lzx/workspace/LubanCat-XNU/snapshots/<本提交rev>
+CAT_ROOT=<REMOTE_ROOT>
+SNAP=<REMOTE_ROOT>/snapshots/<本提交rev>
 python3 "$SNAP/scripts/remote/verify-xnu-patches.py" \
   --cat-root "$CAT_ROOT" \
   --board-dir "$SNAP/board/lubancat4" \
-  --out /home/lzx/workspace/LubanCat-XNU/experiments/r1/<新运行目录> \
+  --out <REMOTE_ROOT>/experiments/r1/<新运行目录> \
   --replay-reference
 ```
 

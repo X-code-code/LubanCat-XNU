@@ -58,7 +58,7 @@ env -u CAT_ROOT -u OUT -u LD_LIBRARY_PATH -u MAKEFLAGS make check
 make check
 
 # 只跑自动化测试
-CAT_ROOT=/home/lzx/workspace/LubanCat-XNU python3 -B -m unittest discover -s tests -v
+CAT_ROOT=<REMOTE_ROOT> python3 -B -m unittest discover -s tests -v
 
 # 单独验证资源脚本错误传播
 CAT_EXPECTED_UID=999999 bash scripts/remote/check-resources.sh; echo "rc=$?"

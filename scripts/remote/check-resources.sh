@@ -13,7 +13,7 @@ group=$(id -gn)
 [[ -z ${CAT_EXPECTED_GID:-} || $gid == "$CAT_EXPECTED_GID" ]] || { echo "unexpected gid: actual '$gid' expected '$CAT_EXPECTED_GID'" >&2; exit 1; }
 [[ -z ${CAT_EXPECTED_GROUP:-} || $group == "$CAT_EXPECTED_GROUP" ]] || { echo "unexpected group: actual '$group' expected '$CAT_EXPECTED_GROUP'" >&2; exit 1; }
 [[ -z ${CAT_EXPECTED_HOME:-} || $HOME == "$CAT_EXPECTED_HOME" ]] || { echo "unexpected HOME: actual '$HOME' expected '$CAT_EXPECTED_HOME'" >&2; exit 1; }
-printf 'host = %s\nuser = %s:%s (%s)\n' "$host" "$user:$gid" "$uid/$group"
+printf 'host = %s\nuser = %s (%s:%s/%s)\n' "$host" "$user" "$uid" "$gid" "$group"
 
 cgroup_path=$(awk -F: '$1 == 0 { print $3 }' /proc/self/cgroup)
 if [[ ! $cgroup_path =~ ^/user\.slice/user-${uid}\.slice(/|$) ]]; then
