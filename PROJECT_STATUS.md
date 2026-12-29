@@ -1,5 +1,13 @@
 # 项目状态
 
+## 2026-12-29 首次实机串口、UniXNULubanCat4 UEFI 启动与 EL1 探针实测
+
+- 【实机验证】`COM7`（`1500000 8N1`）完整捕获 DDR/SPL/BL31/U-Boot 2017.09 到 Ubuntu 登录日志（`21,843` B）及 U-Boot 控制台只读探测：无 `loady`/`loadb`/`loadx`；支持 `usb`/`fatload`/`booti`/`ums`/`rockusb`/`fastboot`；`Net: No ethernet found.`；**`fdtcontroladdr` 环境变量为空**（实际 `fdt_blob=0xeb9f9978`）；U-Boot 下 eMMC 为 `TWSC` `58.3 GiB` `HS200`。
+- 【实机验证 / 主机验证】曾试启 `ums 0 mmc 0`（`0.81 MB/s`，>20h），立即中止；改回 Ubuntu 完成必要备份校验至 `D:\Catintosh-Backup\`（`boot-firmware-20261229.tar.zst` 242 文件、`mmcblk0-head32M.img`、`mmcblk0boot0.img`、`mmcblk0boot1.img` 全部 SHA-256 一致）；槽内 TF 卡（`mmcblk1p1`，已用 22 GiB）已安全关机后物理拔出隔离；仅向 `/boot/firmware` 新增 `uefi-launcher.img`（`5,251,560` B）与 `CatintoshProbe.efi`（`3,584` B），原有 `242/242` 文件零变更。
+- 【实机验证】U-Boot `fatload mmc 0:1 0x0a000000 uefi-launcher.img` + `booti 0x0a000000 - 0xeb9f9978` **首次成功点亮 `UniXNULubanCat4` UEFI 与 `UniXNU 0.1.0`**（`151,096` B 串口日志）：EL2→EL1 正常、`8192 MB RAM`、`UniXNUBootWdt` `89s` 看门狗每 5 s 喂狗、**eMMC `Switch to HS400 Success`**、`RTL8211F` PHY 识别、XHCI/EHCI 全部启动、无 HDMI 回落 `1920x1080` GOP；`memmap_model.py` 解析真实 113 描述符 `MEMMAP:` 得 `< 4 GiB` 最大连续空闲区 `0x40000000..0xEE716000`（`2,791 MiB`，进菜单后 `2,774 MiB`），可容纳 `2 GiB` 无 bounce ADMA2 窗口，`>= 4 GiB` 为 `4,096 MiB`。
+- 【特权级验证】在 UEFI Shell 执行 `fs0:\CatintoshProbe.efi`（物理核 0 Cortex-A55 `r2p0`，EL1），取得全部 **18 项**无过滤硬件寄存器原值（`parse_serial_log.py` 0 重复/0 畸形/0 panic）：**确认无 PAC/BTI/SVE/MTE**（`ISAR1=0x100001`、`ISAR2=0x0`、`PFR1=0x10`）、**Stage 1 & 2 原生支持 4K/16K/64K**（`MMFR0=0x101122`）、`PAN=2`/`VH=1`/`UAO=1`/`LSE`/`GIC=1`/`24 MHz Timer`/`64 B Cache Line`。发现待查差异：EL1 `CTR_EL0=0x84448004`（`IDC=0`）而 Linux EL0 为 `0x94448004`（`IDC=1`）。详见 [docs/27](docs/27-first-real-uefi-and-probe.md)。
+- 【尚未确认】板子当前停在 UEFI `Shell>`（随时可 `reset` 回 Ubuntu）；尚未启动 XNU 内核，尚未在 UEFI 多核下直读 A76 大核寄存器。`board/lubancat4/board.toml` 仍保持 `example=true`、`dram_size=0x0`、无 `[userdata]`，待下一步审核后回填内存窗口并推进最小 XNU 启动测试。
+
 ## 2026-12-29 完整 XNU 内核链接成功（原生 arm64 MH_EXECUTE）
 
 - 【主机验证】在独立实验树补齐归档输入并完成 `XNU_BOOTSTRAP=0` 完整链接（退出码 0）：

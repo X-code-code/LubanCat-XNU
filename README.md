@@ -38,6 +38,7 @@
 - [24 UEFI 只读探针审计、主机模拟报告与串口日志离线解析器](docs/24-uefi-probe-serial-parser.md)
 - [25 显示、GPU、USB、网络源码差异分析与离线小测试](docs/25-display-gpu-usb-net-diff.md)
 - [26 独立 XNU 树完整内核链接（Bootstrap=0）执行记录](docs/26-full-kernel-link.md)
+- [27 LubanCat-4 V1 首次串口、UEFI 启动与特权级探针实测](docs/27-first-real-uefi-and-probe.md)
 
 ## 约束提醒
 
