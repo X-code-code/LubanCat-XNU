@@ -1,6 +1,6 @@
 # Catintosh · LubanCat-XNU
 
-在野火 LubanCat-4（RK3588S，8 GB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，评估 iPadOS 17.7.11（`arm64`）与现代 macOS（`arm64e`）的可行性。项目当前处于纯软件研究、交叉编译与主机验证阶段，**零实机验证，没有可供烧录的镜像**。
+在野火 LubanCat-4（RK3588S，8 GB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，评估 iPadOS 17.7.11（`arm64`）与现代 macOS（`arm64e`）的可行性。已完成 V1 运行配置下的 Ubuntu 只读勘测。**UEFI、XNU 尚未上板启动，现有产物不可直接烧录。**
 
 ## 快速入口
 
@@ -25,6 +25,7 @@
 - [11 EDK2 交叉编译记录](docs/11-edk2-build.md)
 - [12 XNU Linux 工具链评估与搭建](docs/12-xnu-linux-toolchain.md)
 - [13 LubanCat-4 板级适配雏形设计](docs/13-lubancat-board-port.md)
+- [14 LubanCat-4 V1 首次只读勘测](docs/14-board-baseline.md)
 
 ## 约束提醒
 

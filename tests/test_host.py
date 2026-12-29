@@ -63,3 +63,16 @@ class BoardInfo(unittest.TestCase):
     def test_wrong_board(self):
         self.put("proc/device-tree/compatible", b"xunlong,orangepi-5\0")
         self.assertEqual(subprocess.run(self.cmd, capture_output=True).returncode, 1)
+
+    def test_vendor_v1_nodes(self):
+        dt = "proc/device-tree/"
+        self.put(dt + "compatible", b"rockchip,rk3588s-lubancat-4-v1\0rockchip,rk3588\0")
+        self.put(dt + "memory/reg", bytes.fromhex("00000001000000000000000100000000"))
+        self.put(dt + "gpu@fb000000/status", b"disabled\0")
+        self.put(dt + "gpu-panthor@fb000000/status", b"okay\0")
+        self.put(dt + "fiq-debugger/rockchip,baudrate", (1500000).to_bytes(4, "big"))
+        output = subprocess.check_output(self.cmd, text=True)
+        self.assertIn("memory/reg_be=00000001000000000000000100000000", output)
+        self.assertIn("gpu@fb000000/status=disabled", output)
+        self.assertIn("gpu-panthor@fb000000/status=okay", output)
+        self.assertIn("fiq-debugger/rockchip,baudrate_be=0016e360", output)

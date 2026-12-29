@@ -59,10 +59,21 @@ for d in "$root"/sys/block/mmcblk*; do
         printf '%s/bytes=%d\n' "$name" "$((10#$sectors * 512))"
     fi
 done
-for node in "$dt"/{mmc@*,serial@*,interrupt-controller@*,hdmi@*,usb@*,gpu@*,vop@*,memory@*,firmware/optee,reserved-memory/*}; do
+# The vendor V1 tree uses /memory without a unit address. The legacy GPU
+# node and the active Panthor node may coexist at the same physical base.
+for node in "$dt"/{mmc@*,serial@*,fiq-debugger,interrupt-controller@*,hdmi@*,dsi@*,usb@*,gpu@*,gpu-panthor@*,vop@*,memory,memory@*,firmware/optee,reserved-memory/*}; do
     [[ -d $node ]] || continue
     show "${node##*/}/compatible" "$node/compatible"
     show "${node##*/}/status" "$node/status"
+    if [[ ${node##*/} == fiq-debugger ]]; then
+        for key in rockchip,serial-id rockchip,baudrate; do
+            if [[ -r $node/$key ]]; then
+                printf 'fiq-debugger/%s_be=' "$key"
+                od -An -v -tx1 "$node/$key" | tr -d ' \n'
+                echo
+            fi
+        done
+    fi
     if [[ -r $node/reg ]]; then
         printf '%s/reg_be=' "${node##*/}"
         od -An -v -tx1 "$node/reg" | tr -d ' \n'

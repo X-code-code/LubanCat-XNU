@@ -1,5 +1,9 @@
 # 变更记录
 
+## 2026-12-29
+
+- 完成 [V1 首次只读勘测](docs/14-board-baseline.md)，记录存储重叠、启动脚本、CPU、内存和外设证据。补全采集脚本对运行树中非标准内存节点、Panthor、FIQ 调试串口和 DSI 的识别及回归测试。
+
 ## 2026-12-28
 
 - 新增 `scripts/remote/build-xnu-llvm.sh`；完成带 `llvm-xnu-builtin-type.patch` 的定制 `clang-24`（`AArch64`，`165 MB`）无 `sudo` 编译与 `arm64-apple-ios17.0` + `ld64-956.6` 联调验证（见 `docs/12-xnu-linux-toolchain.md`）。
