@@ -2,6 +2,13 @@
 
 **项目最终目标为 macOS。** 按原始交接说明，iPadOS 17.7.11 是阶段性实验，用来验证 XNU、驱动和 `arm64` 用户态。【实机验证】Run #12 已运行八核 XNU 和 iPadOS 恢复环境。【源码确认】[docs/17](docs/17-arm64e-hardware-feasibility.md) 所评估的 macOS 目标依赖 `arm64e` 指针认证，本板缺少对应硬件支持。尚未跑通 macOS，后续需单独评估目标版本与二进制兼容性。
 
+## 2026-12-30 Run #13，XNU 已读到板载 eMMC
+
+- 【实机验证】[Run #13](docs/47-run13-r15p-emmc-read.md) 的修正版 `r15p`（`d701eac9`）读取主 GPT 和分区条目，33 块、34 条命令、两项 CRC 通过、零重试和失败。两个 `primary` 分区与 Ubuntu 一致。原盘无 `userdata`。8 核、TrustCache 3/3、APFS 恢复盘 `md0s1`、`launchd` 和 `enable_usb` 均到达，未见 panic。未从 eMMC 挂载系统卷。
+- 【实机验证】看门狗喂满 9 次后如期复位，Ubuntu 6.1.118 和 SSH 恢复。已还原 Run #12 三个文件。GPT、引导区、两个启动器、`boot.scr`、TrustCache 与恢复盘核对通过。未改分区、默认启动或持久化 Data。
+- 【主机验证】D 盘原始在线备份全量回读通过，用户区 62,545,461,248 B 及两个 4 MiB 硬件启动区齐全。原件保留，修复副本通过 FAT 和 ext4 检查。修复版 `Ubuntu-recovery.img.zst` 已完整解压并核对长度和 SHA-256，恢复前阅读同目录的 `README-恢复说明.md`。
+- 【尚未确认】实板整盘还原和独立救援启动待验证。下一步先验证独立启动和离线冷备，随后在副本上演练缩容。修正版驱动尚未合入，原 r15 仍禁止使用。
+
 ## 2026-12-30 r15 验收，禁止部署原候选
 
 - 【主机验证】原 `7f665cbe` 在最终内核的 190 个存储虚表项中有 14 个与 Apple 锁定公开头编译的结果不符。工作站隔离修正版 `d701eac9` 逐槽 190/190、预链接 9/9、MEMMAP 15/15。尚未合入主线，未连接开发板，未实测 I/O。详见 [docs/46](docs/46-r15-independent-review.md)。
@@ -270,7 +277,7 @@
 - 【尚未确认】**零实机验证**：UEFI 内存图（`MEMMAP:`）、LubanCat-4 V1 上 UEFI/内核特权级寄存器实测、外部 TF 启动验证均待后续硬件阶段；eMMC 容量/扇区已由 Ubuntu 只读勘测确认（见 `docs/14`）。
 - 【尚未确认】XNU 71 项补丁与 1,010 个对象已验证；完整 `XNU_BOOTSTRAP=0` 原生内核链接已于 2026-12-29 在独立实验树成功（`mach.development.bcm2837.unstripped.noctf` 18,165,728 B，详见 `docs/26`），但尚未 prelink/打包/启动；依赖版本 pin 不一致待统一修复。
 
-## 下一步建议（纯软件优先）
+## 早期建议（历史记录，当前安排见文首）
 
 1. 统一修复依赖锁定：对照 UniXNU catalog/SoC 补丁/参考板记录核对 `ArmCpu`、`AppleKeyStoreState`、`ArmDTPlatform` 等 revision，更新 `manifests/upstream.tsv`、`third_party/` 缓存与检查脚本（`check-profile.py`），使完整链接脱离实验树临时兼容版本；保留 `LinkStubs.c` 的 weak 拒绝语义直到招入审计后的 `Rk3588Emmc`。
 2. 审阅 `Rk3588Emmc` ADMA2 `< 4 GiB` DMA 限制与 `UniXNU` 内存窗口配置；如获授权，在外部 TF 卡上只读启动 `uefi-launcher.img` 并采集串口 `CatintoshProbe`/`MEMMAP:`；之后才回填 `board/lubancat4/` 内存与存储参数并进入 prelink/payload（当前不下载大型 IPSW）。

@@ -1,8 +1,8 @@
 # Catintosh · LubanCat-XNU
 
-在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径，当前主线为 iPadOS 17.7.11（`arm64`，4 KiB 页）。
+在野火 LubanCat-4 V1（RK3588S，8 GiB LPDDR4X，64 GB eMMC）上研究从 UEFI 到原生 XNU 的启动路径。最终目标是 macOS，当前以 iPadOS 17.7.11（`arm64`，4 KiB 页）验证启动链和驱动。
 
-**【实机验证】LubanCat-4 V1 已完成 12 轮原生 XNU 23.6.0 实机推进：Run #12（`r13c-smp`）复用 `r13b` 内核一次性拉起全部 **8/8 物理核（4×A76 + 4×A55）**并跨核调度至 `restored_external[6]`（`enable_usb`），同时保留 `cat-wdt-kick=45`（`t=141 s` 预期复位）与 `IOMobileFramebufferLegacy` `stage 10`（见 [docs/44](docs/44-r13c-8core-smp-live-verification.md)）。** GPU（Mali-G610）待后续接入 `Ken-u/Mali`（需核实 V1 供电轨），NPU 无现成 XNU 驱动。板级草稿不可直接烧录。
+**【实机验证】[Run #13](docs/47-run13-r15p-emmc-read.md) 的 XNU 23.6.0 已读取板载 eMMC 的主 GPT，分区布局与 Ubuntu 一致。** [Run #12](docs/44-r13c-8core-smp-live-verification.md) 的 8 核、显示 stage 10 和恢复用户态 `enable_usb` 均复现。测试后已回到 Ubuntu。完整 Apple 系统根盘、桌面及 GPU 尚未验证。板级草稿不可直接烧录。
 
 ## 快速入口
 
@@ -66,6 +66,7 @@
 - 离线只读分析工具：[tools/macos_research/](tools/macos_research/cli.py)（测试：`tests/test_macos_research.py`）
 - [45 r14 板载 eMMC 备份与完整系统镜像验收](docs/45-r14-emmc-backup-and-root-review.md)
 - [46 r15 独立验收与存储驱动虚表错位](docs/46-r15-independent-review.md)
+- [47 Run #13 原生 XNU 读取板载 eMMC 分区表及 Ubuntu 备份核验](docs/47-run13-r15p-emmc-read.md)
 
 ## 约束提醒
 

@@ -1,5 +1,10 @@
 # 变更记录
 
+## 2026-12-30
+
+- 【实机验证】[Run #13](docs/47-run13-r15p-emmc-read.md) 使用 [公开头重编的 r15p](docs/46-r15-independent-review.md) 读取本板 eMMC，主 GPT 表头及条目 CRC 均通过。复现 8 核和恢复用户态，按期回到 Ubuntu，已还原 Run #12 文件。原 r15 仍禁止部署。
+- 【主机验证】完成用户区与两个硬件启动区的备份和整盘回读，在独立副本修复在线采集的文件系统不一致。实板还原尚未验证。
+
 ## 2026-12-29
 
 - 完成 XNU 与 macOS（含 Sonoma 14 / `Darwin 23.6.0`）兼容性、图形桌面链路专题研究与离线只读分析工具：新增 `tools/macos_research/`（Mach-O/FAT/`arm64e`/`LC_BUILD_VERSION`/dylib 扫描与 `XNU_TARGET_OS_OSX` 宏/`MASTER` 差异报告）、`tests/test_macos_research.py`（`8/8` 通过）及 `docs/research-macos/` 全套 8 篇报告（`01`–`07` + `REVIEW_SUMMARY.md`），量化 `xnu-10063.141.1` 的 `XNU_TARGET_OS_OSX`（`146` 文件/`851` 命中）并确认全系列 Apple Silicon `macOS 11–27.3` 系统层受 `FEAT_PAuth` 硬阻断。
