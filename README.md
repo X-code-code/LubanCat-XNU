@@ -65,6 +65,7 @@
 - [01 macOS 版本矩阵](docs/research-macos/01-macos-version-matrix.md) · [02 ARM64 兼容性](docs/research-macos/02-macos-arm64-compatibility.md) · [03 XNU ABI 差异](docs/research-macos/03-xnu-macos-abi-gap.md) · [04 用户空间依赖](docs/research-macos/04-macos-userspace-dependencies.md) · [05 图形桌面链路](docs/research-macos/05-macos-graphics-bringup.md) · [06 移植路线图](docs/research-macos/06-macos-porting-roadmap.md) · [07 证据与参考索引](docs/research-macos/07-evidence-and-references.md)
 - 离线只读分析工具：[tools/macos_research/](tools/macos_research/cli.py)（测试：`tests/test_macos_research.py`）
 - [45 r14 板载 eMMC 备份与完整系统镜像验收](docs/45-r14-emmc-backup-and-root-review.md)
+- [46 r15 独立验收与存储驱动虚表错位](docs/46-r15-independent-review.md)
 
 ## 约束提醒
 

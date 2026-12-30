@@ -2,6 +2,11 @@
 
 **项目最终目标为 macOS。** 按原始交接说明，iPadOS 17.7.11 是阶段性实验，用来验证 XNU、驱动和 `arm64` 用户态。【实机验证】Run #12 已运行八核 XNU 和 iPadOS 恢复环境。【源码确认】[docs/17](docs/17-arm64e-hardware-feasibility.md) 所评估的 macOS 目标依赖 `arm64e` 指针认证，本板缺少对应硬件支持。尚未跑通 macOS，后续需单独评估目标版本与二进制兼容性。
 
+## 2026-12-30 r15 验收，禁止部署原候选
+
+- 【主机验证】原 `7f665cbe` 在最终内核的 190 个存储虚表项中有 14 个与 Apple 锁定公开头编译的结果不符。工作站隔离修正版 `d701eac9` 逐槽 190/190、预链接 9/9、MEMMAP 15/15。尚未合入主线，未连接开发板，未实测 I/O。详见 [docs/46](docs/46-r15-independent-review.md)。
+- 【主机验证】本机 macOS 工具 8/8。下方原研究报告涉及所有版本和图形渲染的概括尚缺逐版原始证据。以本次验收范围为准。
+
 ## 2026-12-29 XNU 与 macOS（含 Sonoma 14）兼容性、图形桌面专题研究与离线工具
 
 - 【源码确认 + 官方文档记录 + 当前受阻】交付 [docs/research-macos/](docs/research-macos/REVIEW_SUMMARY.md) 全套 8 篇报告（`01`–`07` + `REVIEW_SUMMARY.md`）：确认 `macOS 14.6 Sonoma` 与当前 `iPadOS 17.7.11` 共享 `Darwin 23.6.0` / `xnu-10063.141.1`，但全系列 Apple Silicon 官方 `macOS 11–27.3` 系统层均为 `arm64e`（`FEAT_PAuth`），受 RK3588S 硬件缺 PAC 阻断；完成 `xnu-10063.141.1` 定量扫描（`XNU_TARGET_OS_OSX` `146` 文件/`851` 命中、`ptrauth_calls` `60`/`303`、`IOUserServer` `13`/`170`）、`macos-machine-config.patch` 增量核对、`WindowServer`/`IOMobileFramebufferLegacy`/`MaliMetal` 差异评估及 5 项下一轮实验建议。
