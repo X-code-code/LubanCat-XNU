@@ -67,7 +67,11 @@
 - [45 r14 板载 eMMC 备份与完整系统镜像验收](docs/45-r14-emmc-backup-and-root-review.md)
 - [46 r15 独立验收与存储驱动虚表错位](docs/46-r15-independent-review.md)
 - [47 Run #13 原生 XNU 读取板载 eMMC 分区表及 Ubuntu 备份核验](docs/47-run13-r15p-emmc-read.md)
+- [48 R16-C 独立救援路径与 ext4 离线缩容演练](docs/48-rescue-rehearsal.md)
 - [49 R16-A 板载 eMMC 布局只读试算](docs/49-emmc-layout-planner.md)
+- [50 Mali-G610 GPU 专项 G0 离线勘测与参考驱动差异](docs/50-gpu-bringup.md)
+- [51 Mali-G610 G1 首次只读探测门禁与原型验证](docs/51-gpu-first-probe.md)
+- [52 Mali-G610 G2 最小上电与单次 `GPU_ID` 只读验证方案（评审稿）](docs/52-gpu-g2-power-and-id-plan.md)
 
 ## 约束提醒
 

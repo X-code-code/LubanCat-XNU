@@ -9,6 +9,11 @@ import sys
 from typing import Sequence
 
 from .macho_audit import inspect_macho_file, scan_directory
+from .osx_contract import (
+    audit_osx_master_tokens,
+    check_darwin_cli_contract,
+    scan_osx_conditional_risks,
+)
 from .xnu_config_diff import (
     build_compatibility_report,
     diff_master_config_tokens,
@@ -58,6 +63,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_rep.add_argument("--json-out")
     p_rep.add_argument("--md-out")
 
+    p_cli = sub.add_parser("check-cli", help="校验纯 arm64 4 KiB Darwin CLI 契约（只读）")
+    p_cli.add_argument("path")
+    p_cli.add_argument("--page-size", type=int, default=4096)
+    p_cli.add_argument("--allow-dylib", action="append", dest="allow_dylibs")
+    p_cli.add_argument("--json-out")
+
+    p_tok = sub.add_parser("audit-osx-tokens", help="核对 XNU config/MASTER 与目标配置中的 macOS 关键 token")
+    p_tok.add_argument("master")
+    p_tok.add_argument("target")
+    p_tok.add_argument("--base-target")
+    p_tok.add_argument("--json-out")
+
+    p_risk = sub.add_parser("scan-osx-risks", help="扫描 ABI 敏感文件中的 XNU_TARGET_OS_OSX 条件块（只读）")
+    p_risk.add_argument("xnu_root")
+    p_risk.add_argument("--json-out")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "inspect-macho":
@@ -88,6 +109,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             Path(args.md_out).write_text(render_compatibility_markdown(report), encoding="utf-8")
         if args.json_out or not args.md_out:
             _write_json(args.json_out, report)
+        return 0
+    if args.cmd == "check-cli":
+        info = inspect_macho_file(args.path)
+        res = check_darwin_cli_contract(
+            info,
+            allowed_dylibs=args.allow_dylibs if args.allow_dylibs else None,
+            page_size=args.page_size,
+        )
+        _write_json(args.json_out, res)
+        return 0 if res["pass"] else 1
+    if args.cmd == "audit-osx-tokens":
+        m_text = Path(args.master).read_text(encoding="utf-8")
+        t_text = Path(args.target).read_text(encoding="utf-8")
+        b_text = Path(args.base_target).read_text(encoding="utf-8") if args.base_target else None
+        _write_json(args.json_out, audit_osx_master_tokens(m_text, t_text, base_target_text=b_text))
+        return 0
+    if args.cmd == "scan-osx-risks":
+        _write_json(args.json_out, scan_osx_conditional_risks(args.xnu_root))
         return 0
     return 2
 

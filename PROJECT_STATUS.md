@@ -2,8 +2,113 @@
 
 **项目最终目标为 macOS。** 按原始交接说明，iPadOS 17.7.11 是阶段性实验，用来验证 XNU、驱动和 `arm64` 用户态。【实机验证】Run #12 已运行八核 XNU 和 iPadOS 恢复环境。【源码确认】[docs/17](docs/17-arm64e-hardware-feasibility.md) 所评估的 macOS 目标依赖 `arm64e` 指针认证，本板缺少对应硬件支持。尚未跑通 macOS，后续需单独评估目标版本与二进制兼容性。
 
+  - 【实机验证（**R25 根因修复成功：Linux 标准 `goodix_reset` + `goodix_int_sync(55 ms)` 一次装载真实配置**）】
+    - 日志 `logs/uart-r25-goodix-20261230-173457-311.log`（`466,463` B，SHA-256 `f4dc9ac4…3b35`）：`kernel-r25.macho`（`51,367,936` B，`aec6d3eb…ca1e`，`K25=cdf4e40e`），`xnu-r25-goodix`（无演示动画，`cat-wdt-kick=600`）。
+    - `pre-reset` 全部 `rc=-2`（NAK）；执行 `mode=1 goodix_int_sync`（`RST=0` `25 ms` → `INT=0` `5 ms` → `RST=1` `10 ms` → 保持 `INT=0` `55 ms` → `INT=IN` `60 ms`）后，`post-reset` **立即恢复与 Linux 完全一致的真实配置**：`cmd=0xff`、`ver=0x42`、**`configured 1024x600, 5 contacts`**、`mod_sw1=0xcd (int_mode=1)`、`cks=0x49`（`sum+cks=0x00`）、`vid=0x00`，并首次观测到 `status=0x80 INT=0 (#1..#3)` 及 `INT edge 0 -> 1 (#1)`。
+    - 完整 `186 B` Ubuntu 配置备份保存于 `output/r25-gt911-reset/gt911-linux-cfg.txt`（未进 Git）。
+    - **【实机验证（真实手指多点触控首通，零错零丢帧）】** 日志 `logs/uart-r25-finger-test-20261230-173631.log`（`5,403` B，`dc856504…54eff`）及随后实时 `COM7` 采样：在无演示动画条件下连续捕获真实 `INT` 边沿（`edges=181`、`low=1262`）、`status reads 1337`、`frames 1337 with contact 1286 errors 0`、**`HID reports 1080`**；`IOHIDEventDriver` `wrapper 1, contacts begun 25 (at an edge 1), skipped events 0, reports with 2+ fingers 20`；手指交互驱动 `IOMobileFramebufferLegacy` `swap ok 136 rej 0 copy 136 retired 136 gen 136/136`（`busiest second 54` 提交 / `55` 扫描输出，均拷贝 `5,056 us`）。
+    - **【实机验证（用户操作视频复核，方向一致）】** 视频 `VID_20261230_174100.mp4`（`8,448,184` B，约 `15 s`，未进 Git）确认：`flipx=1 flipy=1 swap=0` 跟手方向正确；已完整走通 ① 锁屏（`00:00`）→ ② 主屏与 Dock（`00:02`/`00:08`：`Messages`/`Safari`/`Photos`/`Settings` 图标清晰）→ ③ 右滑进入小组件/搜索页（`00:04`/`00:06`）→ ④ 点击打开原生 `Messages` 与 `iMessage` 激活页（`00:10`/`00:12`）→ ⑤ 底部上滑触发退出动画返回桌面（`00:14`）。可见视觉缺陷：小组件卡片与搜索栏表现为纯亮蓝/青色矩形块（缺乏 `Metal`/GPU 模糊与材质着色回退，以及 `1024×600` 在 `scale=2` 下逻辑分辨率仅 `512×300` 导致布局偏宽）。
+    - 下一步：清理 `r25` 冗余转储日志并可选延长 `cat-wdt-kick=1800` 作为日常触控基线；并行决定是否推进 ① `Mali-G610` G2 最小 `PMU` 上电与单次 `GPU_ID` 读取（基于已测 G1 值）、② `macOS` `arm64` 主机实验。
+
+## 2026-12-30 R26 稳定触控基线构建 + G2 评审稿 + `macOS` `arm64` 契约工具
+
+- 【主机验证（`r26` 稳定触控内核，暂存待部署）】`experiments/r26-touch-stable/artifacts/kernel-r26.macho`（`51,363,840` B，SHA-256 `9e572611…f332`）与 `.gz`（`9,550,332` B，`cbfa8a81…44a7`），已暂存 `D:\Catintosh-Flash\r26\` 及 `unixnu-r26.toml`（去掉 `r25` 冗余转储日志，仅保留 `goodix_reset` + `goodix_int_sync(55 ms)` 与 `0x8048` 失败告警，`cat-wdt-kick=1800`，保留 `r22` 回退）；链接、`prelink`、`190/190` 虚表校验及 DarwinBoot C 解析全部 `PASS`。当前板端仍运行 `r25`，未擅自复位。
+- 【源码确认 / 文档】新增 [docs/52](docs/52-gpu-g2-power-and-id-plan.md)（`Mali-G610` G2 最小域 12 上电与单次 `GPU_ID` 只读验证评审稿），逐位记录 G1 U-Boot 实测值与缺失核对项（`vdd_gpu_s0`、CRU `0x1f80` `SPLL/1` vs `GPLL/6`、`PMU +0x1A0` SRAM 位域、`CLKGATE_CON66` bit 2）；**未写任何板端 GPU 寄存器**，推荐以独立受限 UEFI 探针验证。
+- 【主机验证（`macOS` `arm64` 契约工具）】新增只读模块 [tools/macos_research/osx_contract.py](tools/macos_research/osx_contract.py)（接入 CLI 子命令 `check-cli`、`audit-osx-tokens`、`scan-osx-risks`）及测试 [tests/test_macos_research.py](tests/test_macos_research.py)；WSL 下全量单测 **`55/55 PASS`**（`test_macos_research.py` `10/10`、`test_gpu_bringup*.py` `30/30`、`test_rescue_rehearsal.py` `15/15`）。`README.md` 已补齐 `docs/48`、`50`–`52` 索引，敏感信息扫描干净。
+
+## 2026-12-30 R24 + G1，`Mali-G610` 域 12 在 U-Boot 下电已证实，`GT911` 根因锁定为 XNU 复位/配置装载差异
+
+- 【实机验证（**`Mali-G610` G1 纯只读 `md.l`，零写入、未读 `0xFB000000`**）】
+  - 在 `U-Boot 2017.09` 提示符读取（日志 `logs/uart-r24-g1-touch-20261230-163212-833.log`，`485,421` B，SHA-256 `f6e1c528…d194`）：
+    - `PMU` `0xFD8D8000`：`+0x10C=0x00000000`、`+0x118=0x00021fff`（`ACK` bit 0=`1`）、`+0x120=0x00021fff`（`IDLE` bit 0=`1`）、`+0x14C=0x0000fff9`（`PWR` bit 0=`1`）、`+0x180=0x0011fff9`（`PWR_GATE_ST` bit 0=`1`）、`+0x1A0=0x00000000`、`+0x290=0xfff70001`（`REPAIR_ST` bit 1=`0`）。
+    - `CRU` `0xFD7C0000`：`+0x578=0x00001f80`、`+0x908=0x00000004`、`+0x90C=0x00000000`、`+0xB08=0x00000000`、`+0xB0C=0x00000000`。
+  - 判定：**冷启动 U-Boot 下 GPU 电源域 12 处于下电/门控状态**，G1 门禁按规范停止，未访问 `0xFB000000`。
+- 【实机验证（**R24：`GT911` 根因定锤 — 硬件有配置、I2C5 读正常、XNU 复位后未装载配置**）】
+  - Ubuntu `(initramfs)` `i2ctransfer -f -y 5` 实读 `5-005d`：`0x8040=0xff`、`0x8047=0x42`、`0x8048..0x804c=00 04 58 02 05`（`1024×600`、`5` 触点）、`0x804d=0xcd`、`0x80ff=0x49`、`0x8140..0x814a=39 31 31 00 60 10 00 04 58 02 00`。
+  - XNU `r24`（`kernel-r24.macho`，`51,367,936` B，`3ffcfd92…f6b0`，`xnu-r24-touch` 无演示动画，`cat-wdt-kick=600`）实读：`len-test 0x8140: r1=0[39] r4=0[39 31 31 00] r5=0[39 31 31 00 60]`（`I2C5` 读 `1/4/5/16/24 B` 全部 `rc=0`）；**但 `0x8047..0x8100` 全为 `0x00`，`0x8146..0x814a` 为 `00 00 00 00 ff`（`vid=0xff`），`status reads 0 INT 1 low=0 edges=0`**。
+  - 锁屏渲染正常（`swap ok 25 rej 0`，均拷贝 `3,321 us`，零 panic / 零崩溃）；R22 回退（`780fe924`）完好保留在 `p1`。
+  - 下一步：构建 `r25` 对照复位前/后及 Linux 标准 `goodix_reset`（`INT` 低保持 `50 ms`）与延迟重读 `0x8047..0x8056` / `0x8140..0x814f`。
+
+## 2026-12-30 R23，`GT911` 触摸 + `IOHID` 解锁动画 + `1800 s` 看门狗首次打通
+
+- 【实机验证（**R23：`GT911@0x5d` 识别 + `IOHID` 输入 + 解锁出帧 `311` 帧 + `1800 s` 保活**）】
+  - 基于实时 `/proc/device-tree/i2c@fead0000/` 确认 `i2c5m3-xfer`（`GPIO1_PB6`/`PB7` func 9）、`INT = GPIO0_PC5`（`PMU2_IOC + 0x08` / `BUS_IOC + 0x14`）、`RST = GPIO1_PA0`（`BUS_IOC + 0x20`）、`touchscreen-inverted-x/y = 1`。
+  - 在 `experiments/r23-touch-wdt/` 构建 `kernel-r23.macho`（`51,363,840` B，SHA-256 `c4063efa…a843`，`.gz` `9,549,271` B，`ca35651e…e4e`）：`CatTouchGt911.cpp`（`1024×600`、`0x5d` 复位、`flipx=1/flipy=1`）+ `NativeHidInput.cpp`（`1024×600`）+ `Evb10HidProbe.cpp` + `CatWdtKeeper` 上限 `600 s → 1800 s`。`IOHIDFamily` `7e4c5104…b72` 字节核对及 `IOHIDDevice` `207` 槽（`10` 覆写）、`NativeEmmc` `190/190` 槽、预链接、`DarwinBoot` 解析全部 `PASS`；移除板端旧 `r21`，保留 `r22` 为菜单项 `4` 回退基线（`p1` 余 `54,300 KiB`）。
+  - 经 `COM7` 零重试上传（`83.4 s`，`112.1 KiB/s`），启动菜单项 `3`（`xnu-r23-demo`，`cat-wdt-kick=1800`，`evb10-touch-demo=115`），日志 `logs/uart-r23-touch-demo-20261230-143952-670.log`（`514,912` B，SHA-256 `59724543…1501c`）：
+    - `cat-wdt: started (req=1800 s clamped=1800 s feeds=360 period=5000 ms)`，运行期间正常喂狗，零 kernel panic、零 `SpringBoard`/`mediaserverd`/`contextstored` 崩溃。
+    - `evb10: hid: IOHIDFamily 0 IOHIDEventDriver 0 IOHIDResource found`、`input device ... init 1 attach 1 start 1`、`digitizer properties published`。
+    - `evb10: touch: I2C5 scan: 3 device(s) answer: 0x51 0x59 0x5d`、**`Goodix at 0x5d, product id 911. (39 31 31 00), configured 0x0, 0 contacts`**、`axes 1024x600 -> 1024x600, swap 0 flipx 1 flipy 1`；10,000+ 轮询 `errors 0`（均耗时 `539 us`）。
+    - **`demo gesture 0: swipe up` 及后续 `swipe left/right` 驱动解锁与滑动动画**：`IOMobileFramebufferLegacy` `8` 客户端 / `1,273` 调用，**`swap ok 311 rej 0 copy 310 (status 0, 2457600 B) retired 310 gen 310/310`**（峰值 `28 fps` 提交 / `27 fps` 扫描输出，均拷贝 `11.5 ms`）。
+  - 【尚未确认】抓包期间未人工触屏，真实手指触控坐标与 `configured 0x0` 下的实际 X/Y 行程待用户现场触屏确认（当前板子仍在 `1800 s` 运行窗口内）。
+- 【主机验证（`Mali-G610` G1 门禁清单 & macOS `arm64` 差量核对）】
+  - G1 纯只读门禁表（本机 `opencode` `output/r23-consult/gpu_g1.jsonl` + `Mali.cpp` 偏移核对）已备齐：下次复位进 U-Boot 可先用纯只读 `md.l` 读取 `PMU` `0xFD8D810C/118/120/14C/180/1A0/290` 与 `CRU` `0xFD7C0578/908/90C/B08/B0C`；未证实域 12 上电且 `ack=idle=0` 前严禁读 `0xFB000000`。
+  - macOS 差量核对（`output/r23-consult/macos_eval.jsonl`、`macos_next.jsonl` + 工作站只读复核 `experiments/r24-macos-osx-diff/full-osx-audit.json`）：【源码确认】纠正此前仅看底部 `options` 行（`+CONFIG_HYPERVISOR_PUBLIC`、`+CONFIG_MACF_LAZY_VNODE_LABELS`、`-CONFIG_UBSAN_MINIMAL`）的偏差；`MASTER.arm64.iPhoneOS → MacOSX` 实际有 `45` 个 `# GROUP = [...]` 配置组变化（`bcm2837 → MacOSX` `43` 组），其中 `bcm2837` 在 `28` 个关键 macOS token 中缺 `25` 项（含 `sysv_sem/msg/shm`、`config_firmlinks`、`config_audit`、`config_csr`、`config_rosv_startup`、`config_arm_pfz` 等，`config/MASTER` 本身缺 `4` 项）。在完整 `xnu-10063.141.1` 树（`experiments/r1/replay-lbc4`）共扫到 `XNU_TARGET_OS_OSX` **`145` 个文件 / `850` 处命中**（`bsd` 73/391、`osfmk` 54/346、`iokit` 9/85、`libkern` 4/18、`pexpert` 3/4、`security` 2/6；敏感点含 `IOUserClient.cpp` `9`、`kern_exec.c` `27`、`vm_shared_region.c` `15`、`bsd_init.c` `5`）。`third_party/GopFramebuffer/NativeLegacyDisplay.cpp` 含 `25` 处 `NATIVE_LEGACY_MACOS`/colorRemap/displayUUID/progressmeter 命中。`macos-27.3-26C5035r` 为 `arm64e`，本板无 `FEAT_PAuth`，可行研究基线仍为 `xnu-10063.141.1` `XNU_TARGET_OS_OSX` + 开源 `arm64` Darwin CLI。
+  - 苹果开机标轻微拉伸确认并非 `vc_display_icon`（`video_console.c:2411` 为 1:1 居中拷图），系用户态启动图标在 `1024×600` 横屏渲染比例问题，锁屏比例正常。
+
+## 2026-12-30 Run #14–R22，**iPadOS 17.7.11 锁屏已在 7 寸 MIPI `1024×600` 屏真实点亮**
+
+- 【实机验证（**R22 里程碑：苹果开机标 + 锁屏真实出帧，零 panic / 零崩溃**）】
+  - 在 `experiments/r22-gestalt-fix/` 构建 `kernel-r22.macho`（`51,331,072` B，SHA-256 `9dd87699…ed4e`，`0` 未定义符号、预链接 `PASS`、`190/190` 槽位 `0` 失配、DarwinBoot C 解析 `PASS`），叠加：`lbc4-wipe-mg=1`（每次启动无条件删除 3 个 `MobileGestalt` 缓存文件）、`evb10-gpu-prefs=1`（写入 `backboardd.plist` 禁用 `CAEnableDeepFramebuffer`/`CAEnableFramebufferCompression`/`CAEnableIOSurfaceCompression`）、`mobile` 目录权限修正及 `lbc4_crash_trace`。
+  - 经 `COM7` `(initramfs)` 原始二进制通道免人工上传 `kernel-r22.macho.gz`（`9,537,303` B，`37/37` 分块 `0` 重试，`83.6 s`，`111.6 KiB/s`），删除旧 `kernel-r20.macho*`（保留本机备份及板端 `r17`/`r21`/`r22`，`p1` 余 `54,336 KiB`），逐项回读 CRC32 一致后重启运行菜单 `2`（`xnu-r22-scale2`，含 `offline-legacy-unit-scale=2`）。
+  - 日志 `logs/uart-r22-gestalt-scale2-20261230-142815-458.log`（`483,936` B，SHA-256 `c3b5002a…0907b`）：
+    - `lbc4: mg-unlink .../systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist rc 0`（精确命中并清除残留的 `MainScreenScale=0` 缓存）；`lbc4: gpu-prefs backboardd.plist (no deep/compressed FB), 0 failures`。
+    - **`SpringBoard`、`mediaserverd`、`contextstored` 崩溃全部归零**（此前 R20/R21 为 `12–15` 次 `SIGTRAP`）；仅 `fairplayd.A2` 正常退出（`code=0`）`18` 次。
+    - `IOMobileFramebufferLegacy` `stage 10` 打开 `7` 个客户端 / `128` 次调用：**`swap ok 25 rej 0 (reason 0) copy 25 (status 0, 2457600 B, 25 copies) retired 25 gen 25/25 frames 25`**；单帧 `2,457,600 B`（`1024×600×4`）拷贝均值 **`4,586 us`**，最后一次 **`2,346 us`**，`prepare failures=0`。
+    - 用户实拍两张照片确认：先显示苹果开机标（存在轻微横向拉伸），随后进入 **`Monday, December 28 / 3:56`** 锁屏界面，右上角电池图标可见，文字与布局清晰。
+  - 下一步待用户选择：① 接入 `GT911` 触摸（`I2C5 0x5d`，`GPIO0_PC5`/`GPIO1_PA0`）或 `Rk3588Xhci` USB HID；② 延长 `cat-wdt-kick`、修正苹果开机标宽高比；③ 按 [docs/51](docs/51-gpu-first-probe.md) 门禁在 UEFI/TF-A 做 `Mali-G610` G1 只读核验；④ 推进最终目标 macOS `arm64` 兼容评估。
+- 【实机验证（R19b–R21 定位链）】
+  - R19b（`logs/uart-r19b-scale2-20261230-134147-956.log`，`465,008` B，SHA-256 `ccfafabd…4530`）：未清缓存仅传 `offline-legacy-unit-scale=2`，仍为 `swap ok 0`。
+  - R20（`logs/uart-r20-exit-trace-20261230-135312-261.log`，`474,189` B，SHA-256 `0c4d3908…0035`）：打通 `COM7` `(initramfs)` 原始二进制上传（`111.6 KiB/s`，`0` 重试，无需 `RKDevTool`/按键）；`lbc4_exit_trace` 捕获 `SpringBoard`（`15×`）、`mediaserverd`（`15×`）、`contextstored`（`14×`）全部以 `SIGTRAP`（`reason 2/0x5`）退出，`backboardd[57]` 与 `mobileactivation[109]` 存活。
+  - R21（`logs/uart-r21-crash-trace-20261230-140442-002.log`，`478,682` B，SHA-256 `0826344e…0771`）：实测 `/private/var/mobile` 与 `/private/var/mobile/Library` 为 `0711 501:501` 并修正为 `0755 501:501`（`/private/var/mobile/tmp` 原已 `0755 501:501`）；`lbc4_crash_trace` 定位三者崩溃于同一 `dyld` 共享缓存地址 `unslid 0x19f3d0744`（`slide 0x954c000`，`FrontBoardServices +0xf744`，`brk #0`）。从 `044-76034-038.dmg` 直接解码 `CFString 0x1e7a9b008` 为 **`FBSDisplayMode cannot be configured as requested : %@`**。
+  - R21 `scale=2`（`logs/uart-r21-scale2-trace-20261230-142019-675.log`，`477,261` B，SHA-256 `fc51dccd…6c4ad`）：仍崩在 `0x19f3d0744`（`slide 0x11f50000`），证实问题源于持久 `Data` 卷上残留的 `MobileGestalt` `MainScreenScale=0` 缓存（与 `UniXNU-opi5plus` `0002-mount-data-volume.patch:1244-1257` 一致），随后由 R22 一次验证消除。
+- 【主机验证（本机 `opencode` 会诊）】确认本机 `opencode 1.19.3` 可经 `< NUL --format json` 非交互调用 `vercel/deepseek/deepseek-v4.1-flash-1214`，已产 R22 后 5 项只读检查清单（`output/r22-plan-consult/reply.jsonl`）。
+
+## 2026-12-30 Run #14（`r16-emmc4-probe`），`userdata` 实盘刷写完成，XNU 通过 ADMA2 发布 `OS` 与 `SystemOS` 卷
+
+- 【实机验证】直插 USB 口（`1-1-3`）完成 `RKDevTool v3.15` 写入（先取消 `Loader` 行避免 `4716` IDB 拦截）：`head16M-with-userdata-gpt.img`（`0x00000000`，`0.496 s`，还原被 `下载IDB` 覆盖的原始 LubanCat-4 SPL/U-Boot 并写入 `userdata` 主 GPT）、`userdata-root.img`（`0x00108000`，`256.8 s` ≈ `36.5 MB/s`）、`backup-gpt-33.bin`（`0x0747FFDF`，`0.020 s`），返回 `ret=1`。
+- 【实机验证】`p1`（`/boot/firmware/EFI/UniXNU/`）已部署 `b-run14` 载荷与 6 项手动菜单（保留 Run #12 全部文件及 `unixnu.toml.r12.bak`，剩余 `161 MiB`）。重启经 `COM7` 捕获完整日志 `logs/uart-r16-emmc4-probe-20261230-120622-661.log`（`468,375` B，`6,664` 行，SHA-256 `e953ea60…c9e1`）：
+  - `CMD13 rca=1 status=0x00000900 state=4`，双表 CRC 均 `ok`，识别 `primary`（`32768-1081343`）与 `userdata`（`1081344-122157055`，`59119 MiB`）。
+  - `userdata` 起始 `SHNGROOT`；单块读 `6,473 KiB/s`、128 块多块读 `15,788 KiB/s`、**ADMA2 DMA 开启后 `47,262–60,427 KiB/s`**（CRC32 均为 `0x7d2d9b24`）；总计 `6,187` 块 / `2,117` 条命令、`0` 重试 / `0` 恢复 / `0` 失败 / `0` 复位。
+  - 按 `SystemOS → OS` 顺序发布 APFS 卷：`SystemOS`（`disk1s1`，`3,150 MiB`，UUID `8846FE78-2910-4297-AF97-D59BB6F8FC16`，`Online sealed Yes`，`61` 请求 `0` 失败）与 `OS`（`disk3s1`，`5,796 MiB`，UUID `04769D26-2CA0-4825-B443-E2E5F88300F2`，`Online sealed No`，`142` 请求 `0` 失败）。
+  - `ApplePMGRNub` 已发布，根盘暂仍为 `md0`（只读测试，未写 eMMC），到达 `launchd` 与 `enable_usb`；`cat-wdt` `9/9` 后于 `t=142 s` 按预期复位，全程无 panic。
+- 【实机验证（R17a 首轮）】完成 `head16M`（`0x00000000`）+ `p1-r17.img`（`0x00008000`）+ `userdata-head512M.img`（`0x00108000`）修复写入（`ret=1`），`logs/uart-r17-emmc4-userland-20261230-130658-926.log`（`442,591` B，`7c338e37…25e2`）首次达成：
+  - `BSD root: disk5s1 (OS)` 挂载成功，`rootauth: skipped (emmc-root-trust=1)`；
+  - `SystemOS union` 挂载成功（`device 1,2 readonly 1 union-root 1 authorized 1`，**`stage 5 status 0`**）；
+  - 尾部 `2048 MiB` 持久 `Data` 窗口在 `891 ms` 内格式化并发布为可写块设备；
+  - `IOMobileFramebufferLegacy` 达 **`stage 10`**（`0xee480000+0x258000` `1024×600`）；
+  - 精确捕获两处 1 行根因：`Data` 匹配成 `/dev/disk3`（`invalid fsindex: -1`，因 `mkapfs -U` 写容器 UUID 而非 `-u` 卷 UUID）；`launchd` 报 `disallowing unsupported code signature page shift: 14`（因 `ubc_subr.c` 编译参数为 `XNU_NATIVE_CS_HASH_CACHE=0`）。
+- 【实机验证（R19，全自动经 `COM7` `(initramfs)` 写入 ADT，**首次拉起 `SpringBoard`**）】
+  - 发现 `p2` 变为 `userdata` 后，保留的 Ubuntu `p1` 引导每次复位会自动进入带 `mount/base32/gunzip/crc32/dd/ip/wget/reboot` 的 `(initramfs)` root 壳。据此全自动将补入 `/chosen/chip-id = 0x1` 与随机非零 `u64` `/chosen/unique-chip-id` 的 `kernel-r19.macho.adt`（`14,092` B，`crc32=80b50e4a`）经 `COM7` 写入并校验（保留 `.r17bak`），免除按 `MR` 键与 `RKDevTool`。
+  - `logs/uart-r19-aks-id-20261230-133404-239.log`（`473,614` B，`6,586` 行，SHA-256 `d9ac0837…978e`）240 s **零 kernel panic**：
+    - **`evb10: aks: software key wrapping, device identity 12 bytes`** 生效；
+    - **`SpringBoard` 首次启动（`pid 210`）**，随后反复崩溃（`Process[210] crashed: SpringBoard. Too many corpses being created.`）；
+    - 持久 `Data` 持续复用（`stage 5 status 0`）；`IOMobileFramebufferLegacy` `stage 10`（`4` 客户端 / `15` 调用，`swap ok 0`）。
+- 【实机验证（R18，`sheng-aks=1` + 持久 `Data` 跨重启复用）】刷入 `p1-r18.img`（`0x00008000`），`logs/uart-r18-aks-display-20261230-132147-373.log`（`480,332` B，`6,799` 行，SHA-256 `8b5b9e90…784e`）**240 s 零 panic**（`cat-wdt` 后 `t=335 s` 预期复位）：
+  - **持久 `Data` 跨重启验证通过**：未重格，直接识别 `.evb10-seeded` 并保留树与偏好（`stage 5 status 0`）。
+  - **用户态推进至 `mobileactivationd[125]`**（`amfid[47]`、`tccd[39]`、`MobileGestaltHelper[97]`、`locationd[62]`、`mobileactivationd[125]`）。
+  - **发现缺失 `/chosen` 设备身份**：`sheng-aks=1` 已生效但打印 `evb10: aks: no device identity in /chosen yet (1..3)`（ADT 未填 `chip-id` / `unique-chip-id`），`MKB_INIT` 仍报 `-8`；`IOMobileFramebufferLegacy` `stage 10` 打开 `4` 客户端 / `15` 次调用，仍 **`swap ok 0`**（`C0 pid=57` 多项 selector 返回 `e00002c7`）。
+- 【实机验证（R17b 完整 eMMC iPadOS 17.7.11 首通，无 panic）】刷入 `p1-r17b.img`（`0x00008000`），`logs/uart-r17b-emmc4-userland-20261230-131103-745.log`（`501,742` B，`7,258` 行，SHA-256 `e158a4e2…4b7d`）完成 **240 s 零 panic 运行**（`cat-wdt` `48/48` 后于 `t=334 s` 预期复位）：
+  - **7 寸 MIPI 屏（`EBF410173V1RQ` `1024×600`）物理点亮**（用户实拍照片确认原生 XNU `-v` 启动字符清晰无撕裂）。
+  - **存储全链路**：`OS`（`disk5s1`）挂载并跳过 `rootauth`；`SystemOS union`（`device 1,2 readonly 1 union-root 1 authorized 1`，**`stage 5 status 0`**）；尾部 `2048 MiB` 持久 `Data` 窗口（`/dev/disk3s1`，`device 1,5 writable 1 apfs 1`）`877 ms` 格式化并完成首次 `/private/var` 拷贝（`165` 目录、`39` 文件/`597 KiB`、`1` 链接、`5` 个跳过向导/禁熄屏偏好、`0` 失败，已写 `.evb10-seeded`，**`stage 5 status 0`**，`1,235` 次写/`151,370` 块/`0` 失败）。
+  - **用户态与显示**：`XNU_NATIVE_CS_HASH_CACHE=1` 解除 `dyld` 共享缓存 `page shift: 14` 拒载；`launchd` 输出 **`Early boot complete. Continuing system boot.`**；`amfid[47]`、`tccd[39]`、`MobileGestaltHelper[94]`、`locationd[62]`、`accountsd[115]` 等真实 iPadOS 服务拉起；`IOMobileFramebufferLegacy` 达 `stage 10`（`7` 客户端 / `20` 次调用，`swap ok 0`）。
+  - **下一轮（R18，冲刺 `swap ok > 0` 与锁屏 UI）**：实测捕获 `MKB_INIT: FATAL KEYBAG ERROR: failed to load system bag`（本轮未传 `sheng-aks=1`），且显示 `C0 (pid=57)` 在 `sel 12/15/22/27/29/33/50/57/74/79/84` 返回 `e00002c7` 未发起 `swap`；下一轮加 `sheng-aks=1`、`offline-key-events=1`、`evb10-ps=15` 并按 EVB10 对照 `IOMobileFramebufferLegacy` `backboardd`/`SpringBoard` 出帧链。
+
 ## 2026-12-30 R16 并行工作
 
+- 【主机验证】已完成 `p2 → userdata` 全部离线准备与校验（未触板写入、未改 `p1`/GPT/`p2`）：
+  - 工作站 R16-D（`experiments/r16d-independent-3bfe314`）`SHA256SUMS` 95/95 复核通过，`scripts/accept_serial.py` 回放真实 Run #13 日志返回 `PRIMARY_GPT_RUN13`（`EXIT=0`）。
+  - `userdata-root.img`（`9,382,658,048` B，`fd43ee70…3093`）已传至 `D:\Catintosh-Flash\` 并校验 SHA-256；`peek-root-image.py` 确认 `OS`（`04769D26-2CA0-4825-B443-E2E5F88300F2`，unsealed）与 `SystemOS`（`8846FE78-2910-4297-AF97-D59BB6F8FC16`，SEALED）校验和均通过。
+  - 基于 `mmcblk0-head32M.img` 生成并双重验证（`emmc_gpt_model.py` + 真实 `NativeEmmc` `Gpt.h`）双表：`primary-gpt-34.bin`（`17,408` B，`bca56c00…973a`，LBA `0`）与 `backup-gpt-33.bin`（`16,896` B，`11a77687…8350`，LBA `122,159,071`）；保留 `LBA 34..63` 全 0、`LBA 64..32,767`（`RKNS` SPL/U-Boot）及 `p1`（`32,768..1,081,343`）逐字节不变，将 `p2` 改名为 `userdata` 并对齐末端至 `LBA 122,157,055`（`59,119.0 MiB`）。
+  - 【源码确认】`b-run14` 内核（`c6e82ef4…eb2e`）具备 `emmc=4` / `SHNGROOT` / `emmc-root-trust=1` / `emmc-ro-selftest=1`，可用于验证实机读取并发布 `OS`/`SystemOS` 窗口（`rd=md0`）；**尚未合入** `evb10-userland-mounts.patch`（`emmc-systemos-union=1`、`emmc-data-mount=1`），亦尚无 `mkapfs` 生成的 `Data` 种子镜像与带 `root-matching` 的 ADT，故当前包不宣称直接启动 eMMC 版 `/sbin/launchd`。
+  - 【实机验证】只读核对板端 `p1`（`/boot/firmware`）剩余 `210 MiB`、`/dev/mmcblk0` 为 `122,159,104` 扇区（`62,545,461,248` B）。已在 `D:\Catintosh-Flash\staging-p1\` 备份原 `unixnu.toml`（`33fe7131…34efe`）并备好 6 项手动菜单（`tomllib` 校验通过）与 `b-run14` 载荷，以及 `FLASH-PLAN.md`、`SHA256SUMS`。等待用户独立确认后再执行 `p1` 更新与 MaskRom 写入。
+- 【用户决策】用户确认**暂不保留板端 Ubuntu、直接使用 `p2` 空间放置 iPadOS `userdata`（后续如需 Ubuntu 再从 D 盘备份刷回）**，从而免去 `ext4` 缩容与 58 GiB 整盘回写（保留引导区与 `p1` `/boot/firmware`）；开始准备前先在工作站独立验收 R16-D、`userdata` 窗口与 `p1` 载荷（未擦盘、未改 GPT）。
+- 【用户决策】用户明确确认**无 TF 卡读卡器**，且已持有板端整套系统的已校验备份（D 盘原始在线备份与 `Ubuntu-recovery.img.zst`，见 [docs/47](docs/47-run13-r15p-emmc-read.md)），后续方案**不再将 TF 卡独立救援 Linux 列为必选前置条件**，不再反复要求整盘重备；主线恢复/缩容策略切换为 **MaskRom / Loader + OTG**（在电脑副本离线缩容再经独立确认写回），详见 [docs/48](docs/48-rescue-rehearsal.md) §5。
+- 【实机验证】2026-12-30 完成一次 U-Boot `rockusb 0 mmc 0` 只读识别与测速（零写入、未擦盘）：Windows 正常枚举 `Rockusb Device`（`VID_2207&PID_350B`，`rockusb.sys 5.13.0.0`），`FLASH_INFO` 返回 `122,159,104` 扇区（`62,545,461,248` B），`LBA 0..1` 校验为 `55aa` / `'EFI PART'`；读速 `64/512/1024 KiB` 块均为 **`0.86–0.87 MB/s`**（与 `ums` `0.81 MB/s` 同上限，不适合整盘）。对比本机 `RKDevTool v3.15` 历史日志（`Log2026-10-19.txt`），`51 分 27 秒` 完成 `lubancat4-emmc-repaired` 写回（按整盘计约 **`20.26 MB/s`**），故整盘写回须走 `MaskRom/MiniLoaderAll` 而非 U-Boot `rockusb`/`ums`。
+- 【主机验证 / 实机验证】GPU 专项 G0–G1 离线原型（[docs/50](docs/50-gpu-bringup.md)、[docs/51](docs/51-gpu-first-probe.md)）完成本机 `30/30`（Windows + WSL）与 Run #13 对照；Ubuntu 无 `sudo` 纯只读基线实测 `GPU_ID=0xa8670005`、`mali_csffw.bin.zst` 解压 `274,432` B / `43c3c36b…78b`（不同于 EVB10 参考哈希）、`vdd_gpu_s0` 空闲 `675 mV`、`gpu-thermal` `37.923 °C`。UEFI 交接状态仍未验证，XNU 首次读 `0xFB000000` 保持 `BLOCKED`。
+
+- 【主机验证】已为反重力准备 GPU G0–G1 离线任务书 `output/r16-gpu-handoff/Antigravity-GPU-G0-G1.txt`，本机已核对 13 份锁定版本的 Mali、MaliMetal 及板级 EDK2 参考文件。资料包未包含 `amp-wifi` 分支改动。任务范围为硬件资源核对、最小识别原型与模拟测试，未启用板端 GPU。
+- 【源码确认】GPU 可并行开展离线适配。已采集的 V1 设备树中 `gpu-panthor@fb000000` 的 `mali-supply` 和 `mem-supply` 同指 `vdd_gpu_s0`，电源域编号 12。工作站 `third_party/Mali/Mali.cpp` 的 `mali_start()` 即使使用 `mali=1` 也会设置时钟、处理电源域、软复位并默认测试 L2。建议先核实 DSI0 固件交接和电源状态，再单独验证 GPU_ID。未在板上启用 XNU GPU，Run #13 显示服务 120 秒仍为 0 帧。
+- 【主机验证】10:45 进度核对。工作站 R16-B 报告已复现虚表正反例，正在实现只读诊断。R16-D 已独立启动并建立检查点。本机 R16-C 的 `output/r16-rescue/rehearsal-report.json` 记录合成 ext4 从 256 MiB 缩至 128 MiB，缩容与回退的内容比对通过。三项均待独立验收。最新板测仍为 Run #13，根卷仍在 RAM 中。
 - 【主机验证】[R16-A 只读布局规划](docs/49-emmc-layout-planner.md) 的 28 项新测试和 10 项 GPT 测试通过。用 D 盘原始备份及 sfdisk 记录独立复核，模拟 12 GiB userdata 时 p2 上限为 46,831 MiB。尚未测定 ext4 可缩下限，未修改分区。
 - 【主机验证】工作站 OpenCode 的 R16-B 已在 `experiments/r16-run13-3bfe314` 后台启动，目标是只读单块与多块读取对照、备用 GPT 和构建验证。先核对 runner.pid、runner.exit 和报告，避免重复启动。后续独立验收任务书在工作站 `experiments/r16-handoff-3bfe314/OPENCODE-LONG-R16D-R17.md`。R16-C 由本机反重力负责独立救援与合成 ext4 演练。B、C、D 均待验收，本轮未新增板测。
 

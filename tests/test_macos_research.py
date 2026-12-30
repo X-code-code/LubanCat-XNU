@@ -11,12 +11,15 @@ import unittest
 
 from tools.macos_research import (
     MachOParseError,
+    audit_osx_master_tokens,
     build_compatibility_report,
+    check_darwin_cli_contract,
     diff_master_config_tokens,
     inspect_macho_bytes,
     inspect_macho_file,
     render_compatibility_markdown,
     scan_directory,
+    scan_osx_conditional_risks,
     scan_xnu_target_macros,
 )
 from tools.macos_research.cli import main as cli_main
@@ -313,6 +316,101 @@ class XnuConfigAndReportTests(unittest.TestCase):
             insp_out = root / "insp.json"
             self.assertEqual(cli_main(["inspect-macho", str(sample), "--json-out", str(insp_out)]), 0)
             self.assertEqual(json.loads(insp_out.read_text(encoding="utf-8"))["architectures"], ["arm64"])
+
+
+class OsxContractTests(unittest.TestCase):
+    def test_darwin_cli_contract_pass_and_failures(self) -> None:
+        good = inspect_macho_bytes(
+            _make_macho64(
+                0x0100000C,
+                0,
+                0x2,
+                [
+                    _lc_segment_64("__TEXT", 0x100000000, 0x4000, 0, 0x4000),
+                    _lc_build_version(1, (14, 0, 0), (14, 0, 0)),
+                    _lc_dylib(0x0C, "/usr/lib/libSystem.B.dylib"),
+                    _lc_dylib(0x18 | 0x80000000, "/usr/lib/libobjc.A.dylib"),
+                ],
+            )
+        )
+        res = check_darwin_cli_contract(good)
+        self.assertTrue(res["pass"])
+        self.assertEqual(res["errors"], [])
+
+        # arm64e / PAC only must fail
+        pac_only = inspect_macho_bytes(
+            _make_macho64(0x0100000C, 0x80000002, 0x2, [_lc_build_version(1, (14, 0, 0), (14, 0, 0))])
+        )
+        res_pac = check_darwin_cli_contract(pac_only)
+        self.assertFalse(res_pac["pass"])
+        self.assertIn("FEAT_PAuth", res_pac["errors"][0])
+
+        # Unaligned segment + unlisted required dylib + unlisted weak dylib warning
+        bad = inspect_macho_bytes(
+            _make_macho64(
+                0x0100000C,
+                0,
+                0x2,
+                [
+                    _lc_segment_64("__DATA", 0x100000100, 0x1000, 0x200, 0x1000),
+                    _lc_build_version(1, (14, 0, 0), (14, 0, 0)),
+                    _lc_dylib(0x0C, "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"),
+                    _lc_dylib(0x18 | 0x80000000, "/usr/lib/libopt.dylib"),
+                ],
+            )
+        )
+        res_bad = check_darwin_cli_contract(bad)
+        self.assertFalse(res_bad["pass"])
+        self.assertEqual(len(res_bad["errors"]), 3)
+        self.assertEqual(len(res_bad["warnings"]), 1)
+
+        # Universal FAT with both arm64 and arm64e selects plain arm64 with warning
+        fat = inspect_macho_bytes(
+            _make_fat32(
+                [
+                    (0x0100000C, 0x80000002, _make_macho64(0x0100000C, 0x80000002, 0x2, [])),
+                    (0x0100000C, 0, _make_macho64(0x0100000C, 0, 0x2, [_lc_build_version(1, (14, 0, 0), (14, 0, 0))])),
+                ]
+            )
+        )
+        res_fat = check_darwin_cli_contract(fat)
+        self.assertTrue(res_fat["pass"])
+        self.assertTrue(any("arm64e/PAC" in w for w in res_fat["warnings"]))
+
+    def test_audit_osx_tokens_and_risk_scan_cli(self) -> None:
+        master = "options SYSV_SEM\noptions SYSV_SHM\noptions CONFIG_FIRMLINKS\n"
+        base_t = "#  BSD_BASE = [ mach_bsd ]\n"
+        tgt = "#  BSD_BASE = [ mach_bsd sysv_sem sysv_shm ]\n"
+        tok = audit_osx_master_tokens(master, tgt, base_target_text=base_t)
+        self.assertEqual(tok["present_in_MASTER"], 3)
+        self.assertEqual(tok["present_in_target"], 2)
+        self.assertIn("config_firmlinks", tok["missing_in_target"])
+        self.assertEqual(tok["group_diff"]["diffs"]["BSD_BASE"]["added"], ["sysv_sem", "sysv_shm"])
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "iokit" / "Kernel").mkdir(parents=True)
+            (root / "bsd" / "kern").mkdir(parents=True)
+            (root / "iokit" / "Kernel" / "IOUserClient.cpp").write_text(
+                "#if defined(XNU_TARGET_OS_OSX)\n#define PORT_HASH_SIZE 4096\n#endif\n",
+                encoding="utf-8",
+            )
+            (root / "bsd" / "kern" / "bsd_init.c").write_text(
+                "#if XNU_TARGET_OS_OSX\nrootauth_check();\n#endif\n",
+                encoding="utf-8",
+            )
+            risks = scan_osx_conditional_risks(root)
+            self.assertEqual(risks["total_osx_hits_in_abi_files"], 2)
+            self.assertIn("PORT_HASH_SIZE", risks["files"]["iokit/Kernel/IOUserClient.cpp"]["keyword_hits"])
+            self.assertIn("rootauth", risks["files"]["bsd/kern/bsd_init.c"]["keyword_hits"])
+
+            good_bin = root / "cli_arm64"
+            good_bin.write_bytes(
+                _make_macho64(0x0100000C, 0, 0x2, [_lc_build_version(1, (14, 0, 0), (14, 0, 0))])
+            )
+            out_j = root / "cli.json"
+            self.assertEqual(cli_main(["check-cli", str(good_bin), "--json-out", str(out_j)]), 0)
+            self.assertTrue(json.loads(out_j.read_text(encoding="utf-8"))["pass"])
 
 
 if __name__ == "__main__":

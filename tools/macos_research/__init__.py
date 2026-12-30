@@ -10,6 +10,13 @@ from .macho_audit import (
     inspect_macho_file,
     scan_directory,
 )
+from .osx_contract import (
+    DEFAULT_ALLOWED_CLI_DYLIBS,
+    KEY_MACOS_TOKENS,
+    audit_osx_master_tokens,
+    check_darwin_cli_contract,
+    scan_osx_conditional_risks,
+)
 from .xnu_config_diff import (
     build_compatibility_report,
     diff_master_config_tokens,
@@ -19,6 +26,8 @@ from .xnu_config_diff import (
 
 __all__ = [
     "MachOParseError",
+    "DEFAULT_ALLOWED_CLI_DYLIBS",
+    "KEY_MACOS_TOKENS",
     "inspect_macho_bytes",
     "inspect_macho_file",
     "scan_directory",
@@ -26,4 +35,7 @@ __all__ = [
     "diff_master_config_tokens",
     "build_compatibility_report",
     "render_compatibility_markdown",
+    "check_darwin_cli_contract",
+    "audit_osx_master_tokens",
+    "scan_osx_conditional_risks",
 ]
