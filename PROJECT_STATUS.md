@@ -2,6 +2,11 @@
 
 **项目最终目标为 macOS。** 按原始交接说明，iPadOS 17.7.11 是阶段性实验，用来验证 XNU、驱动和 `arm64` 用户态。【实机验证】Run #12 已运行八核 XNU 和 iPadOS 恢复环境。【源码确认】[docs/17](docs/17-arm64e-hardware-feasibility.md) 所评估的 macOS 目标依赖 `arm64e` 指针认证，本板缺少对应硬件支持。尚未跑通 macOS，后续需单独评估目标版本与二进制兼容性。
 
+## 2026-12-30 R16 并行工作
+
+- 【主机验证】[R16-A 只读布局规划](docs/49-emmc-layout-planner.md) 的 28 项新测试和 10 项 GPT 测试通过。用 D 盘原始备份及 sfdisk 记录独立复核，模拟 12 GiB userdata 时 p2 上限为 46,831 MiB。尚未测定 ext4 可缩下限，未修改分区。
+- 【主机验证】工作站 OpenCode 的 R16-B 已在 `experiments/r16-run13-3bfe314` 后台启动，目标是只读单块与多块读取对照、备用 GPT 和构建验证。先核对 runner.pid、runner.exit 和报告，避免重复启动。后续独立验收任务书在工作站 `experiments/r16-handoff-3bfe314/OPENCODE-LONG-R16D-R17.md`。R16-C 由本机反重力负责独立救援与合成 ext4 演练。B、C、D 均待验收，本轮未新增板测。
+
 ## 2026-12-30 Run #13，XNU 已读到板载 eMMC
 
 - 【实机验证】[Run #13](docs/47-run13-r15p-emmc-read.md) 的修正版 `r15p`（`d701eac9`）读取主 GPT 和分区条目，33 块、34 条命令、两项 CRC 通过、零重试和失败。两个 `primary` 分区与 Ubuntu 一致。原盘无 `userdata`。8 核、TrustCache 3/3、APFS 恢复盘 `md0s1`、`launchd` 和 `enable_usb` 均到达，未见 panic。未从 eMMC 挂载系统卷。
